@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog,font
 import pyte
 from ssh_worker import RemoteConnection
-from command_buttons import configured
+from command_buttons import configured,command_text
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
 from shortcuts.ctrl_f import MODULE as CTRL_F
@@ -41,7 +41,6 @@ class Terminal(ttk.Frame):
         self.rx=0
         self.tx=0
         self.idle_job=None
-        ttk.Label(bar,text=self.row["host"]).pack(side="left",padx=(4,8))
         ttk.Label(bar,textvariable=self.status).pack(side="left")
         self.command_bar=ttk.Frame(bar)
         self.command_bar.pack(side="left",fill="x",expand=True)
@@ -72,7 +71,7 @@ class Terminal(ttk.Frame):
         self.command_widgets=[]
         items=configured(self.settings)
         for item in items[:6]:
-            b=ttk.Button(self.command_bar,text=item["label"],command=lambda cmd=item["command"]:self.insert_command(cmd),state="normal" if self.connected else "disabled")
+            b=ttk.Button(self.command_bar,text=item["label"],command=lambda item=item:self.insert_command(command_text(item)),state="normal" if self.connected else "disabled")
             b.pack(side="left",padx=2)
             self.command_widgets.append(b)
         if len(items)>6:
