@@ -13,6 +13,7 @@ from sessions import Sessions
 from appearance import apply_theme, CloseNotebook
 from help_page import HelpPage
 from terminal import Terminal
+from ssh_worker import discover,worker_main
 from remote_editor import Editor
 from shortcuts.defaults import build_registry
 
@@ -69,6 +70,7 @@ def self_test():
     return 0
 
 def main():
+    if len(sys.argv)==4 and sys.argv[1]=="--ssh-worker":return worker_main(sys.argv[2],sys.argv[3])
     if "--self-test" in sys.argv:return self_test()
     enable_dpi()
     app_id()
@@ -155,25 +157,27 @@ def main():
             tabs.add(ed,text=Path(path).name)
             tabs.select(ed)
         except Exception as e:messagebox.showerror("Edytor",str(e))
+    def attach_terminal(row,password="",existing=None):
+        term=Terminal(tabs,data,row,password,open_editor,settings,existing)
+        active.append(term)
+        tabs.add(term,text=row["name"] or row["host"])
+        def disconnect():
+            for ed in list(editors):
+                if ed.term is term:
+                    ed.close()
+                    if ed in editors:return
+            term.close()
+            active.remove(term)
+            tabs.forget(term)
+            term.destroy()
+        tabs.closable(term,disconnect)
+        tabs.select(term)
     def connect():
         try:
             row={k:fields[k].get().strip() for k in ("name","host","port","user")}
             row["port"]=int(row["port"])
             if not row["host"] or not row["user"] or not 1<=row["port"]<=65535:raise ValueError("Uzupełnij adres, port i login.")
-            term=Terminal(tabs,data,row,fields["password"].get(),open_editor,settings)
-            active.append(term)
-            tabs.add(term,text=row["name"] or row["host"])
-            def disconnect():
-                for ed in list(editors):
-                    if ed.term is term:
-                        ed.close()
-                        if ed in editors:return
-                term.close()
-                active.remove(term)
-                tabs.forget(term)
-                term.destroy()
-            tabs.closable(term,disconnect)
-            tabs.select(term)
+            attach_terminal(row,fields["password"].get())
         except Exception as e:messagebox.showerror("SSH",str(e))
     listing.bind("<<ListboxSelect>>",load)
     listing.bind("<Double-1>",lambda e:(load(),connect()))
@@ -190,6 +194,7 @@ def main():
         return True
     def restart():
         nonlocal result
+        for term in active:term.detach()
         result=42
         root.quit()
     update_status=tk.StringVar(value="")
@@ -244,14 +249,15 @@ def main():
         tabs.select(settings_page)
         sections.select(help_tab)
     ttk.Button(panel,text="Instrukcja obsługi — opis funkcji",command=show_help).pack(anchor="w",pady=8)
-    # Require the user to close active sessions before changing version.
-    def guard_update(event=None):
-        if active or editors:
-            messagebox.showinfo("TermForge","Zamknij sesje i edytory przed zmianą wersji.")
-            tabs.select(home)
-    for b in panel.buttons[1:]:
-        original=b.cget("command")
-        b.configure(command=lambda cmd=original: guard_update() if active or editors else root.tk.call(cmd))
+    def allow_update(version):
+        if editors:
+            messagebox.showinfo("TermForge","Zamknij edytory plików przed zmianą interfejsu. Sesje SSH pozostaną otwarte.")
+            return False
+        if active and not (store.versions/version/"live-ssh-v1").is_file():
+            messagebox.showinfo("TermForge","Wybrana wersja nie obsługuje zachowania sesji SSH.")
+            return False
+        return True
+    panel.allow_update=allow_update
     appearance=ttk.Frame(sections,padding=18)
     sections.insert(0,appearance,text="Wygląd i skróty")
     sections.select(appearance)
@@ -289,6 +295,8 @@ def main():
     def close():
         if not panel.busy and can_exit():root.quit()
     root.protocol("WM_DELETE_WINDOW",close)
+    for existing in discover(data):
+        attach_terminal(existing.info["row"],existing=existing)
     root.update_idletasks()
     root.after(200,Path(os.environ["TERMFORGE_READY"]).touch)
     root.mainloop()

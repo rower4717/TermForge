@@ -1,0 +1,1 @@
+SSH workers persist across compatible GUI versions. Local RPC uses a DPAPI-protected random token. Event history stays in RAM for the session lifetime. Editors must be closed before switching. Existing 0.16.0 sessions cannot migrate in place; 0.17.0 is incompatible. Mock transport tests do not establish live Windows handoff.

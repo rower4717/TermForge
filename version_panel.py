@@ -12,6 +12,7 @@ class VersionPanel(ttk.Frame):
         self.store, self.restart = store, restart
         self.progress_callback = progress_callback or (lambda stage,done,total: None)
         self.progress_events = queue.Queue()
+        self.allow_update=lambda version:True
         self.release = None
         self.busy = False
         self.events = queue.Queue()
@@ -104,6 +105,7 @@ class VersionPanel(ttk.Frame):
                 return version
             self.work(job, self.activate)
     def activate(self, version):
+        if not self.allow_update(version):return
         self.show_progress("Uruchamianie nowej wersji",1,1)
         self.update_idletasks()
         self.store.activate(version)
@@ -113,5 +115,7 @@ class VersionPanel(ttk.Frame):
             self.activate(self.choice.get())
     def rollback(self):
         if not self.busy and messagebox.askyesno("TermForge", "Przywrócić poprzednią wersję?"):
-            self.store.rollback()
-            self.restart()
+            previous=self.store.state()["previous"]
+            if self.allow_update(previous):
+                self.store.rollback()
+                self.restart()

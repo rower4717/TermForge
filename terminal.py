@@ -5,7 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog,font
 import pyte
-from ssh_connection import Connection
+from ssh_worker import RemoteConnection
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
 from shortcuts.ctrl_f import MODULE as CTRL_F
@@ -15,7 +15,7 @@ from terminal_colors import fallback
 from file_context import directory, filename_at, resolve
 
 class Terminal(ttk.Frame):
-    def __init__(self,parent,data,row,password,open_editor,settings):
+    def __init__(self,parent,data,row,password,open_editor,settings,existing=None):
         super().__init__(parent)
         self.row,self.open_editor=row,open_editor
         self.screen=pyte.HistoryScreen(100,30,history=2000)
@@ -55,8 +55,9 @@ class Terminal(ttk.Frame):
         self.text.bind("<B1-Motion>",self.selection_drag)
         self.text.bind("<ButtonRelease-1>",self.selection_end)
         self.text.bind("<Button-3>",self.context_menu)
-        self.conn=Connection(data,self.ask_host)
-        self.conn.connect(row["host"],int(row["port"]),row["user"],password,100,30)
+        self.conn=existing or RemoteConnection.launch(data,row,password)
+        self.replaying=existing is not None
+        self.conn.start_poll(self.ask_host)
         self.after(40,self.poll)
     def ask_host(self,host,kind,fingerprint):
         answer=threading.Event()
@@ -84,11 +85,15 @@ class Terminal(ttk.Frame):
                 dirty=True
             elif kind=="activity":
                 self.activity.set(value)
+            elif kind=="resize":
+                cols,rows=value
+                self.screen.resize(lines=rows,columns=cols)
+                dirty=True
             elif kind=="connected":
                 self.connected=True
                 self.note_activity("Połączono")
                 self.status.set("Połączono: "+self.row["host"])
-                self.resize()
+                if not self.replaying:self.resize()
                 self.text.focus_set()
             elif kind=="error":
                 self.status.set(value)
@@ -98,6 +103,7 @@ class Terminal(ttk.Frame):
                 self.activity.set("Rozłączono")
                 self.status.set("Rozłączono — "+self.status.get())
         if dirty:self.render()
+        if self.replaying and self.conn.events.empty():self.replaying=False
         self.after(40,self.poll)
     def render(self):
         if self.selecting or self.selection:
@@ -133,7 +139,7 @@ class Terminal(ttk.Frame):
         self.text.tag_raise("tf_selection")
         self.text.configure(state="disabled")
     def resize(self,event=None):
-        if not self.alive:return
+        if not self.alive or getattr(self,"replaying",False):return
         f=font.Font(font=self.text.cget("font"))
         cols=max(20,self.text.winfo_width()//max(1,f.measure("M"))-1)
         rows=max(5,self.text.winfo_height()//max(1,f.metrics("linespace"))-1)
@@ -266,6 +272,9 @@ class Terminal(ttk.Frame):
                 p=nano_path(p) or p
                 if p.startswith("/"):self.open_editor(self,p)
                 else:messagebox.showerror("Edytor","Podaj ścieżkę bezwzględną.",parent=self)
+    def detach(self):
+        self.alive=False
+        self.conn.detach()
     def close(self):
         self.alive=False
         self.conn.close()
