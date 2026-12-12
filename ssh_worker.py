@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from frame_core import atomic_json
 from sessions import crypt
 from reconnect import delay, should_retry
+from diagnostics import Log,clock,elapsed,counts
 
 def enc(b):return base64.b64encode(b).decode("ascii")
 def dec(s):return base64.b64decode(s,validate=True)
@@ -17,11 +18,12 @@ def write(f,obj):
     f.flush()
 
 class Engine:
-    def __init__(self,data,row,password,factory=None,auto=True):
+    def __init__(self,data,row,password,factory=None,auto=True,log=None):
         if factory is None:
             from ssh_connection import Connection
             factory=Connection
         self.row=row
+        self.log=log
         self.lock=threading.RLock()
         self.events=[]
         self.size=0
@@ -39,6 +41,7 @@ class Engine:
         self.due=None
         self.cols,self.rows=100,30
         self.conn=factory(data,self.ask)
+        if self.log:self.conn.log=self.log
         self.files={}
         self.conn.connect(row["host"],int(row["port"]),row["user"],password,100,30)
         threading.Thread(target=self.collect,daemon=True).start()
@@ -64,6 +67,8 @@ class Engine:
                 if kind=="clean_exit":self.clean=True
                 if kind=="closed":self.state="closed"
                 self.append(kind,enc(value) if kind=="data" else value)
+                if self.log and kind!="data":self.log.emit("engine_event",kind=kind)
+                if self.log and kind=="data":self.log.emit("engine_receive",bytes=len(value),queue=self.conn.events.qsize(),sequence=len(self.events))
                 if kind=="closed":self.schedule()
     def schedule(self):
         if self.due is None and should_retry(self.auto,not self.stop.is_set(),self.ever,self.fatal,self.clean):
@@ -75,6 +80,7 @@ class Engine:
             if self.due is None or time.monotonic()<self.due or not self.auto or self.stop.is_set():return
             self.due=None;self.fatal=False;self.clean=False;self.state="connecting"
             self.conn=self.factory(self.data,self.ask)
+            if self.log:self.conn.log=self.log
             self.conn.connect(self.row["host"],int(self.row["port"]),self.row["user"],self.password,self.cols,self.rows)
     def execute(self,op,args):
         if op=="poll":
@@ -93,7 +99,11 @@ class Engine:
             return None
         if op=="send":
             if self.state!="connected":raise ConnectionError("Brak SSH")
-            self.conn.send(dec(args[0]));return None
+            raw=dec(args[0]);start=clock()
+            if self.log:self.log.emit("engine_send_begin",**counts(raw))
+            self.conn.send(raw)
+            if self.log:self.log.emit("engine_send_end",ms=elapsed(start),bytes=len(raw))
+            return None
         if op=="resize":
             cols,rows=map(int,args)
             if not (20<=cols<=1000 and 5<=rows<=500):raise ValueError("Invalid size")
@@ -131,6 +141,7 @@ def worker_main(data,ident):
     data=Path(data)
     descriptor=data.parent/"run"/("ssh-"+ident+".json")
     secret=secrets.token_hex(32)
+    log=Log(data,"worker","ssh-"+ident)
     engine=None
     lock=threading.RLock()
     class Handler(socketserver.StreamRequestHandler):
@@ -141,14 +152,18 @@ def worker_main(data,ident):
                 request=read(self.rfile)
                 if not hmac.compare_digest(str(request.get("token","")),secret):return
                 op=request["op"];args=request.get("args",[])
+                start=clock()
                 with lock:
+                    wait=elapsed(start)
                     if op=="start":
                         if engine is not None:raise ValueError("Already started")
-                        engine=Engine(data,args[0],args[1],auto=args[2] if len(args)>2 else True);result=None
+                        engine=Engine(data,args[0],args[1],auto=args[2] if len(args)>2 else True,log=log);result=None
                     elif engine is None:raise ValueError("Not started")
                     else:result=engine.execute(op,args)
                 write(self.wfile,{"ok":True,"result":result})
+                if op!="poll" or result.get("events") or wait>20:log.emit("worker_rpc",op=op,lock_ms=wait,ms=elapsed(start),events=len(result["events"]) if op=="poll" else 0)
             except Exception as exc:
+                log.emit("worker_error",error_type=type(exc).__name__)
                 try:write(self.wfile,{"ok":False,"error":str(exc),"missing":isinstance(exc,FileNotFoundError)})
                 except OSError:pass
     with Server(("127.0.0.1",0),Handler) as server:
@@ -195,12 +210,15 @@ class RemoteConnection:
         self.closed=threading.Event()
         self.client=self
         self.info=None
+        self.log=Log(self.descriptor.parent.parent/"data","rpc",self.descriptor.stem)
     def rpc(self,op,*args):
+        start=clock()
         with socket.create_connection(("127.0.0.1",self.port),timeout=10) as sock:
             sock.settimeout(120 if op=="sftp" else 15)
             with sock.makefile("rwb") as f:
                 write(f,{"token":self.secret,"op":op,"args":args})
                 response=read(f)
+        if op!="poll" or (response.get("result") or {}).get("events") or elapsed(start)>100:self.log.emit("client_rpc",op=op,ms=elapsed(start),ok=response["ok"])
         if not response["ok"]:
             if response.get("missing"):raise FileNotFoundError(response["error"])
             raise RuntimeError(response["error"])
@@ -225,12 +243,15 @@ class RemoteConnection:
             while not self.closed.is_set():
                 try:
                     result=self.rpc("poll",self.sequence)
+                    before=self.events.qsize()
                     for kind,value in result["events"]:
                         self.sequence+=1
                         self.events.put((kind,dec(value) if kind=="data" else value))
+                    if result["events"]:self.log.emit("queue_fill",before=before,after=self.events.qsize(),events=len(result["events"]),sequence=self.sequence)
                     if result["question"]:self.rpc("answer",ask(*result["question"]))
                     if not result["events"]:self.closed.wait(.08)
                 except Exception as e:
+                    self.log.emit("poll_error",error_type=type(e).__name__)
                     if not self.closed.is_set():
                         self.events.put(("error",str(e)));self.events.put(("closed",None))
                     break

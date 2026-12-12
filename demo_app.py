@@ -15,6 +15,7 @@ from help_page import HelpPage
 from terminal import Terminal
 from ssh_worker import discover,worker_main
 from command_buttons import CommandSettings,configured
+from diagnostics import report
 from remote_editor import Editor
 from shortcuts.defaults import build_registry
 
@@ -274,6 +275,22 @@ def main():
         for term in active:term.refresh_commands()
     commands_page=CommandSettings(sections,settings,save_commands)
     sections.add(commands_page,text="Przyciski poleceń")
+    diag=ttk.Frame(sections,padding=18)
+    sections.add(diag,text="Diagnostyka")
+    flag=data/"diagnostics.enabled"
+    enabled=tk.BooleanVar(value=flag.exists())
+    def toggle_log():
+        try:
+            if enabled.get():flag.touch()
+            else:flag.unlink(missing_ok=True)
+        except OSError as e:messagebox.showerror("Diagnostyka",str(e))
+    ttk.Checkbutton(diag,text="Włącz pełne logi lokalne",variable=enabled,command=toggle_log).pack(anchor="w")
+    ttk.Label(diag,text="Logi klawiatury, wklejania, SSH, kolejek, opóźnień i renderowania. Bez treści poleceń, haseł i odpowiedzi. Starsze silniki SSH nie mają logów wewnętrznych.",wraplength=620).pack(anchor="w",pady=8)
+    def copy_log():
+        root.clipboard_clear();root.clipboard_append(report(data) or "Brak logów")
+        messagebox.showinfo("Diagnostyka","Skopiowano ostatnie 5000 zdarzeń.")
+    ttk.Button(diag,text="Kopiuj logi",command=copy_log).pack(anchor="w")
+    ttk.Button(diag,text="Otwórz folder logów",command=lambda:os.startfile(str(data/"diagnostics")) if (data/"diagnostics").exists() else messagebox.showinfo("Diagnostyka","Brak logów")).pack(anchor="w",pady=6)
     sections.select(appearance)
     ttk.Label(appearance,text="Ustawienia nowych sesji").pack(anchor="w")
     ttk.Label(appearance,text="Motyw programu").pack(anchor="w")

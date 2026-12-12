@@ -4,6 +4,7 @@ import hashlib
 import queue
 import threading
 import paramiko
+from diagnostics import clock,elapsed,counts
 
 class HostRejected(paramiko.SSHException):
     pass
@@ -23,6 +24,7 @@ class Connection:
         self.data, self.ask = data, ask
         self.client = paramiko.SSHClient()
         self.channel = None
+        self.log=None
         self.events = queue.Queue()
         self.closed = threading.Event()
     def connect(self, host, port, user, password, cols=80, rows=24):
@@ -43,7 +45,9 @@ class Connection:
                 self.channel = self.client.invoke_shell(term="xterm-256color",width=cols,height=rows)
                 self.events.put(("connected", None))
                 while not self.closed.is_set():
+                    start=clock()
                     chunk = self.channel.recv(65536)
+                    if self.log:self.log.emit("ssh_recv",ms=elapsed(start),bytes=len(chunk))
                     if not chunk:
                         if self.channel.exit_status_ready() and self.channel.recv_exit_status()==0:
                             self.events.put(("clean_exit",None))
@@ -58,7 +62,9 @@ class Connection:
         threading.Thread(target=worker, daemon=True).start()
     def send(self, data):
         if self.channel and not self.closed.is_set():
+            start=clock()
             self.channel.sendall(data)
+            if self.log:self.log.emit("ssh_send",ms=elapsed(start),**counts(data))
         else:
             raise ConnectionError("Brak aktywnego kanału SSH")
     def resize(self, cols, rows):

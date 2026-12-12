@@ -8,6 +8,7 @@ import pyte
 from ssh_worker import RemoteConnection
 from command_buttons import configured,command_text
 from terminal_batch import drain
+from diagnostics import Log,clock,elapsed,counts
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
 from shortcuts.ctrl_f import MODULE as CTRL_F
@@ -64,8 +65,11 @@ class Terminal(ttk.Frame):
         self.conn=existing or RemoteConnection.launch(data,row,password,settings.get("auto_reconnect",True))
         self.auto_reconnect=tk.BooleanVar(value=self.conn.info.get("auto",False))
         ttk.Checkbutton(bar,text="Autołączenie",variable=self.auto_reconnect,command=self.toggle_reconnect).pack(side="right")
+        self.log=Log(data,"gui",self.conn.descriptor.stem)
+        self.last_poll=clock()
         self.replaying=existing is not None
         self.conn.start_poll(self.ask_host)
+        self.log.emit("attach",replay=self.replaying)
         self.after(40,self.poll)
     def refresh_commands(self):
         for widget in self.command_bar.winfo_children():widget.destroy()
@@ -105,16 +109,23 @@ class Terminal(ttk.Frame):
             self.activity.set("Oczekiwanie na akceptację klucza hosta")
             result.append(messagebox.askyesno("Klucz hosta",f"{host}\n{kind}\n{fp}\n\nPorównaj z zaufanym odciskiem serwera. Zaakceptować?",parent=self))
             answer.set()
+        start=clock()
+        gap=elapsed(self.last_poll)
+        self.last_poll=start
+        before=self.conn.events.qsize()
         dirty=False
         for kind,value in drain(self.conn.events):
             if kind=="data":
-                value,_=value
+                value,chunks=value
+                parse_start=clock()
                 self.rx+=len(value)
                 self.note_activity("Odbieranie danych")
                 self.stream.feed(self.decoder.decode(value))
                 self.cwd=directory(self.screen.display) or self.cwd
+                self.log.emit("parse",chunks=chunks,ms=elapsed(parse_start),**counts(value))
                 dirty=True
             elif kind=="activity":
+                self.log.emit("activity_event")
                 self.activity.set(value)
             elif kind=="resize":
                 cols,rows=value
@@ -139,9 +150,12 @@ class Terminal(ttk.Frame):
                 self.status.set("Rozłączono — "+self.status.get())
         if dirty:self.render()
         if self.replaying and self.conn.events.empty():self.replaying=False
+        if before or gap>100:self.log.emit("gui_poll",gap_ms=gap,ms=elapsed(start),before=before,after=self.conn.events.qsize(),dirty=dirty,pending=self.pending_render,selected=bool(self.selection),selecting=self.selecting,replay=self.replaying)
         self.after(40,self.poll)
     def render(self):
+        start=clock()
         if self.selecting or self.selection:
+            if hasattr(self,"log"):self.log.emit("render_blocked",selecting=self.selecting,selected=bool(self.selection))
             self.pending_render=True
             return
         self.pending_render=False
@@ -183,6 +197,7 @@ class Terminal(ttk.Frame):
             self.text.tag_raise("cursor")
         self.text.tag_raise("tf_selection")
         self.text.configure(state="disabled")
+        if hasattr(self,"log"):self.log.emit("render",ms=elapsed(start),rows=self.screen.lines,cols=self.screen.columns)
     def resize(self,event=None):
         if not self.alive or getattr(self,"replaying",False):return
         f=font.Font(font=self.text.cget("font"))
@@ -220,6 +235,7 @@ class Terminal(ttk.Frame):
         return "break"
     def selection_end(self,e):
         self.selecting=False
+        self.log.emit("selection_end",selected=bool(self.selection),pending=self.pending_render)
         if not self.selection and self.pending_render:self.render()
         return "break"
     def wheel(self,e):
@@ -229,6 +245,7 @@ class Terminal(ttk.Frame):
         self.render()
         return "break"
     def key(self,e):
+        if hasattr(self,"log"):self.log.emit("key",kind="enter" if e.keysym in ("Return","KP_Enter") else "other",connected=self.connected,selected=bool(self.selection),pending=self.pending_render)
         if e.keysym=="Escape" and self.selection:
             self.clear_selection()
             if self.pending_render:self.render()
@@ -258,12 +275,16 @@ class Terminal(ttk.Frame):
     def send(self,text):
         try:
             raw=text.encode("utf-8")
+            start=clock()
+            self.log.emit("send_begin",**counts(raw))
             self.conn.send(raw)
+            self.log.emit("send_end",ms=elapsed(start),**counts(raw))
             self.tx+=len(raw)
             self.note_activity("Wysłano dane do serwera")
         except Exception as e:
             self.status.set(str(e))
             self.activity.set("Błąd wysyłania")
+            self.log.emit("send_error",error_type=type(e).__name__)
     def selected_text(self):
         return copy_selection(self.selection,lambda row,start,end:self.text.get(f"{row}.{start}",f"{row}.{end}"))
     def copy_to_clipboard(self,text):
@@ -274,6 +295,7 @@ class Terminal(ttk.Frame):
         except tk.TclError:return None
     def send_interrupt(self):self.send("\x03")
     def paste_text(self,text):
+        self.log.emit("paste",connected=self.connected,**counts(text))
         if not self.connected:return
         self.clear_selection()
         self.send(text)
