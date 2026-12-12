@@ -10,6 +10,7 @@ from frame_core import Store,atomic_json
 from version_panel import VersionPanel
 from sessions import Sessions
 from appearance import apply_theme, CloseNotebook
+from help_page import HelpPage
 from terminal import Terminal
 from remote_editor import Editor
 from shortcuts.defaults import build_registry
@@ -219,6 +220,20 @@ def main():
             update_bar.start(12)
     panel=VersionPanel(tabs,store,restart,report_progress)
     tabs.add(panel,text="Ustawienia / Aktualizacje")
+    help_tab=None
+    def show_help():
+        nonlocal help_tab
+        if help_tab is None:
+            def close_help():
+                nonlocal help_tab
+                tabs.forget(help_tab)
+                help_tab.destroy()
+                help_tab=None
+                tabs.select(panel)
+            help_tab=HelpPage(tabs,os.environ["TERMFORGE_VERSION"],settings,close_help)
+            tabs.add(help_tab,text="Instrukcja obsługi")
+        tabs.select(help_tab)
+    ttk.Button(panel,text="Instrukcja obsługi — opis funkcji",command=show_help).pack(anchor="w",pady=8)
     # Require the user to close active sessions before changing version.
     def guard_update(event=None):
         if active or editors:
