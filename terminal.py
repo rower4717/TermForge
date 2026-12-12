@@ -8,6 +8,7 @@ import pyte
 from ssh_worker import RemoteConnection
 from command_buttons import configured,command_text
 from paste_diagnostics import PasteTrace,now,append_report
+from terminal_batch import drain
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
 from shortcuts.ctrl_f import MODULE as CTRL_F
@@ -108,16 +109,15 @@ class Terminal(ttk.Frame):
             result.append(messagebox.askyesno("Klucz hosta",f"{host}\n{kind}\n{fp}\n\nPorównaj z zaufanym odciskiem serwera. Zaakceptować?",parent=self))
             answer.set()
         dirty=False
-        for _ in range(100):
-            try: kind,value=self.conn.events.get_nowait()
-            except queue.Empty:break
+        for kind,value in drain(self.conn.events):
             if kind=="data":
+                value,chunk_count=value
                 started=now()
                 self.rx+=len(value)
                 self.note_activity("Odbieranie danych")
                 self.stream.feed(self.decoder.decode(value))
                 self.cwd=directory(self.screen.display) or self.cwd
-                self.trace.receive(len(value),started,now())
+                self.trace.receive(len(value),started,now(),chunk_count)
                 dirty=True
             elif kind=="activity":
                 self.activity.set(value)
@@ -157,21 +157,31 @@ class Terminal(ttk.Frame):
         colors={"black":"#000000","red":"#cc4444","green":"#44bb66","brown":"#d6b44b","blue":"#568be0","magenta":"#cc66cc","cyan":"#55cccc","white":"#eeeeee","brightblack":"#888888","brightred":"#ff7777","brightgreen":"#77ee88","brightbrown":"#ffee77","brightblue":"#88aaff","brightmagenta":"#ee88ee","brightcyan":"#88eeee","brightwhite":"#ffffff"}
         def color(c,default):
             return colors.get(c,("#"+c if len(c)==6 and all(x in "0123456789abcdefABCDEF" for x in c) else default))
+        known_tags=set(self.text.tag_names())
+        background=self.text.cget("background")
         for y in range(self.screen.lines):
             line=self.screen.buffer[y]
             visible="".join(line[x].data or " " for x in range(self.screen.columns))
             end,prompt_fg,body_fg=fallback(visible,self.settings)
             offset=0
+            run=[]
+            previous=None
             for x in range(self.screen.columns):
                 ch=line[x]
                 fg=color(ch.fg,prompt_fg if offset<end else body_fg)
                 offset+=len(ch.data or " ")
-                bg=color(ch.bg,self.text.cget("background"))
+                bg=color(ch.bg,background)
                 if ch.reverse:fg,bg=bg,fg
                 tag="c"+fg+bg
-                if tag not in self.text.tag_names():
+                if tag not in known_tags:
                     self.text.tag_configure(tag,foreground=fg,background=bg)
-                self.text.insert("end",ch.data or " ",tag)
+                    known_tags.add(tag)
+                if previous is not None and tag!=previous:
+                    self.text.insert("end","".join(run),previous)
+                    run=[]
+                run.append(ch.data or " ")
+                previous=tag
+            if run:self.text.insert("end","".join(run),previous)
             if y+1<self.screen.lines:self.text.insert("end","\n")
         cur=self.screen.cursor
         if not cur.hidden:
