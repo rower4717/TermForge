@@ -8,6 +8,7 @@ from tkinter import ttk,messagebox,colorchooser
 from frame_core import Store,atomic_json
 from version_panel import VersionPanel
 from sessions import Sessions
+from appearance import apply_theme, CloseNotebook
 from terminal import Terminal
 from remote_editor import Editor
 from shortcuts.defaults import build_registry
@@ -30,6 +31,14 @@ def self_test():
         assert screen.display[0].startswith("test")
         assert nano_path("nano /etc/test")=="/etc/test"
         assert build_registry()
+        apply_theme(root,"Ciemny")
+        book=CloseNotebook(root)
+        tab=ttk.Frame(book)
+        book.add(tab,text="test")
+        book.closable(tab,lambda:None)
+        assert book.tab(tab,"text").endswith("×")
+        apply_theme(root,"Jasny")
+        book.destroy()
         root.update_idletasks()
     finally:root.destroy()
     return 0
@@ -50,7 +59,8 @@ def main():
     root.title("TermForge "+os.environ["TERMFORGE_VERSION"])
     root.geometry("1000x650")
     root.minsize(720,440)
-    tabs=ttk.Notebook(root)
+    apply_theme(root,settings.get("theme","Systemowy"))
+    tabs=CloseNotebook(root)
     tabs.pack(fill="both",expand=True)
     home=ttk.Frame(tabs,padding=18)
     tabs.add(home,text="Sesje")
@@ -133,7 +143,7 @@ def main():
                 active.remove(term)
                 tabs.forget(term)
                 term.destroy()
-            ttk.Button(term,text="Zamknij sesję",command=disconnect).pack(anchor="e")
+            tabs.closable(term,disconnect)
             tabs.select(term)
         except Exception as e:messagebox.showerror("SSH",str(e))
     listing.bind("<<ListboxSelect>>",load)
@@ -166,6 +176,9 @@ def main():
     appearance=ttk.Frame(tabs,padding=18)
     tabs.add(appearance,text="Wygląd i skróty")
     ttk.Label(appearance,text="Ustawienia nowych sesji").pack(anchor="w")
+    ttk.Label(appearance,text="Motyw programu").pack(anchor="w")
+    theme=tk.StringVar(value=settings.get("theme","Systemowy"))
+    ttk.Combobox(appearance,textvariable=theme,values=("Jasny","Ciemny","Systemowy"),state="readonly").pack(anchor="w",pady=6)
     size=tk.IntVar(value=settings.get("font_size",12))
     ttk.Spinbox(appearance,from_=8,to=32,textvariable=size,width=8).pack(anchor="w")
     def color(key):
@@ -182,6 +195,8 @@ def main():
             n=size.get()
             if not 8<=n<=32:raise ValueError("Rozmiar 8–32")
             settings["font_size"]=n
+            settings["theme"]=theme.get()
+            apply_theme(root,theme.get())
             settings["disabled"]=[k for k,v in switches.items() if not v.get()]
             atomic_json(settings_path,settings)
         except Exception as e:messagebox.showerror("Ustawienia",str(e))

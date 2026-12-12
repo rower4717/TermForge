@@ -22,6 +22,8 @@ class Terminal(ttk.Frame):
         self.alive=True
         self.connected=False
         self.settings=settings
+        self.selecting=False
+        self.pending_render=False
         self.registry=build_registry(tuple(x for x in settings.get("disabled",[]) if x in ("ctrl_c","ctrl_v")))
         for m in (CTRL_A,CTRL_F):
             self.registry.register(m)
@@ -31,13 +33,15 @@ class Terminal(ttk.Frame):
         self.status=tk.StringVar(value="Łączenie…")
         ttk.Label(bar,textvariable=self.status).pack(side="left")
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
-        self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled")
+        self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#2878d0",selectforeground="#ffffff",inactiveselectbackground="#2878d0")
         self.text.pack(fill="both",expand=True)
         self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
         self.text.bind("<KeyPress>",self.key)
         self.text.bind("<Configure>",self.resize)
         self.text.bind("<MouseWheel>",self.wheel)
-        self.text.bind("<Button-1>",lambda e:self.text.focus_set(),add="+")
+        self.text.bind("<Button-1>",self.selection_start)
+        self.text.bind("<B1-Motion>",self.selection_drag)
+        self.text.bind("<ButtonRelease-1>",self.selection_end)
         self.conn=Connection(data,self.ask_host)
         self.conn.connect(row["host"],int(row["port"]),row["user"],password,100,30)
         self.after(40,self.poll)
@@ -74,7 +78,10 @@ class Terminal(ttk.Frame):
         if dirty:self.render()
         self.after(40,self.poll)
     def render(self):
-        if self.text.tag_ranges("sel"):return
+        if self.selecting or self.text.tag_ranges("sel"):
+            self.pending_render=True
+            return
+        self.pending_render=False
         self.text.configure(state="normal")
         self.text.delete("1.0","end")
         colors={"black":"#000000","red":"#cc4444","green":"#44bb66","brown":"#d6b44b","blue":"#568be0","magenta":"#cc66cc","cyan":"#55cccc","white":"#eeeeee","brightblack":"#888888","brightred":"#ff7777","brightgreen":"#77ee88","brightbrown":"#ffee77","brightblue":"#88aaff","brightmagenta":"#ee88ee","brightcyan":"#88eeee","brightwhite":"#ffffff"}
@@ -97,6 +104,7 @@ class Terminal(ttk.Frame):
             pos=f"{cur.y+1}.{cur.x}"
             self.text.tag_add("cursor",pos,pos+"+1c")
             self.text.tag_raise("cursor")
+        self.text.tag_raise("sel")
         self.text.configure(state="disabled")
     def resize(self,event=None):
         if not self.alive:return
@@ -108,7 +116,28 @@ class Terminal(ttk.Frame):
             try:self.conn.resize(cols,rows)
             except Exception:pass
             self.render()
+    def selection_start(self,e):
+        self.text.focus_set()
+        self.text.tag_remove("sel","1.0","end")
+        self.selecting=False
+        if self.pending_render:self.render()
+        self.anchor=self.text.index(f"@{e.x},{e.y}")
+        self.selecting=True
+        return "break"
+    def selection_drag(self,e):
+        if not self.selecting:return "break"
+        p=self.text.index(f"@{e.x},{e.y}")
+        self.text.tag_remove("sel","1.0","end")
+        first,last=(self.anchor,p) if self.text.compare(self.anchor,"<=",p) else (p,self.anchor)
+        self.text.tag_add("sel",first,last)
+        self.text.tag_raise("sel")
+        return "break"
+    def selection_end(self,e):
+        self.selecting=False
+        if not self.text.tag_ranges("sel") and self.pending_render:self.render()
+        return "break"
     def wheel(self,e):
+        self.text.tag_remove("sel","1.0","end")
         if e.delta>0:self.screen.prev_page()
         else:self.screen.next_page()
         self.render()
@@ -127,6 +156,7 @@ class Terminal(ttk.Frame):
         if value:
             self.text.tag_remove("sel","1.0","end")
             self.send(value)
+            if self.pending_render:self.render()
         return "break"
     def send(self,text):
         try:self.conn.send(text.encode("utf-8"))
@@ -143,8 +173,9 @@ class Terminal(ttk.Frame):
     def send_interrupt(self):self.send("\x03")
     def paste_text(self,text):
         if not self.connected:return
-        if any(c in text for c in "\r\n") and not messagebox.askyesno("Wklejanie","Tekst wielowierszowy może wykonać polecenia. Wkleić?",parent=self):return
+        self.text.tag_remove("sel","1.0","end")
         self.send(text)
+        if self.pending_render:self.render()
     def select_all(self):self.text.tag_add("sel","1.0","end-1c")
     def find_text(self):
         value=simpledialog.askstring("Znajdź","Tekst:",parent=self)
