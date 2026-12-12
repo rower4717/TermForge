@@ -28,7 +28,7 @@ class CommandSettings(ttk.Frame):
         self.items=configured(settings)
         self.save_callback=save
         ttk.Label(self,text="Przyciski poleceń",font=("Segoe UI",13,"bold")).pack(anchor="w")
-        ttk.Label(self,text="Każdy przycisk może wpisać polecenie lub wykonać je z Enterem.").pack(anchor="w",pady=(4,10))
+        ttk.Label(self,text="Zmiany listy zapisują się automatycznie. Każdy przycisk może działać z Enterem lub bez.").pack(anchor="w",pady=(4,10))
         self.tree=ttk.Treeview(self,columns=("name","command","enter"),show="headings",height=8,selectmode="browse")
         self.tree.heading("name",text="Nazwa przycisku")
         self.tree.heading("command",text="Polecenie")
@@ -68,10 +68,12 @@ class CommandSettings(ttk.Frame):
             item=validate(self.label.get(),self.command.get(),self.enter.get())
             i=self.index() if replace else len(self.items)
             if i is None:return
+            previous=[dict(x) for x in self.items]
             if replace:self.items[i]=item
             else:
                 if len(self.items)>=30:raise ValueError("Maksymalnie 30 przycisków.")
                 self.items.append(item)
+            if not self.persist(previous):return
             self.refresh(i)
         except ValueError as e:messagebox.showerror("Przyciski",str(e),parent=self)
     def add(self):self.edit()
@@ -79,14 +81,27 @@ class CommandSettings(ttk.Frame):
     def remove(self):
         i=self.index()
         if i is not None:
+            previous=[dict(x) for x in self.items]
             del self.items[i]
+            if not self.persist(previous):return
             self.refresh()
             self.label.set("");self.command.set("");self.enter.set(False)
     def move(self,delta):
         i=self.index()
         if i is not None and 0<=i+delta<len(self.items):
+            previous=[dict(x) for x in self.items]
             self.items[i],self.items[i+delta]=self.items[i+delta],self.items[i]
+            if not self.persist(previous):return
             self.refresh(i+delta)
+    def persist(self,previous):
+        try:
+            self.save_callback([dict(x) for x in self.items])
+            return True
+        except Exception as e:
+            self.items=previous
+            self.refresh()
+            messagebox.showerror("Przyciski",str(e),parent=self)
+            return False
     def save(self):
         try:
             self.save_callback([dict(x) for x in self.items])

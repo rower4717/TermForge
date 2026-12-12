@@ -14,7 +14,7 @@ from appearance import apply_theme, CloseNotebook
 from help_page import HelpPage
 from terminal import Terminal
 from ssh_worker import discover,worker_main
-from command_buttons import CommandSettings
+from command_buttons import CommandSettings,configured
 from remote_editor import Editor
 from shortcuts.defaults import build_registry
 
@@ -88,6 +88,12 @@ def main():
     sessions=Sessions(data)
     settings_path=data/"appearance.json"
     settings=json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
+    if "command_buttons" in settings:
+        migrated=configured(settings)
+        if migrated != settings["command_buttons"] and len(migrated)==len(settings["command_buttons"]):
+            updated=dict(settings,command_buttons=migrated)
+            atomic_json(settings_path,updated)
+            settings=updated
     root.title("TermForge "+os.environ["TERMFORGE_VERSION"])
     root.geometry("1000x650")
     root.minsize(720,440)
