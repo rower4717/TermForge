@@ -1,0 +1,166 @@
+"""VT screen rendering and per-session keyboard dispatch."""
+import codecs
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk,messagebox,simpledialog,font
+import pyte
+from ssh_connection import Connection
+from shortcuts.defaults import build_registry
+from shortcuts.ctrl_a import MODULE as CTRL_A
+from shortcuts.ctrl_f import MODULE as CTRL_F
+from remote_editor import nano_path
+
+class Terminal(ttk.Frame):
+    def __init__(self,parent,data,row,password,open_editor,settings):
+        super().__init__(parent)
+        self.row,self.open_editor=row,open_editor
+        self.screen=pyte.HistoryScreen(100,30,history=2000)
+        self.stream=pyte.Stream(self.screen)
+        self.decoder=codecs.getincrementaldecoder("utf-8")("replace")
+        self.events=queue.Queue()
+        self.alive=True
+        self.connected=False
+        self.settings=settings
+        self.registry=build_registry(tuple(x for x in settings.get("disabled",[]) if x in ("ctrl_c","ctrl_v")))
+        for m in (CTRL_A,CTRL_F):
+            self.registry.register(m)
+            self.registry.enable(m.id,m.id not in settings.get("disabled",[]))
+        bar=ttk.Frame(self)
+        bar.pack(fill="x")
+        self.status=tk.StringVar(value="Łączenie…")
+        ttk.Label(bar,textvariable=self.status).pack(side="left")
+        ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
+        self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled")
+        self.text.pack(fill="both",expand=True)
+        self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
+        self.text.bind("<KeyPress>",self.key)
+        self.text.bind("<Configure>",self.resize)
+        self.text.bind("<MouseWheel>",self.wheel)
+        self.text.bind("<Button-1>",lambda e:self.text.focus_set(),add="+")
+        self.conn=Connection(data,self.ask_host)
+        self.conn.connect(row["host"],int(row["port"]),row["user"],password,100,30)
+        self.after(40,self.poll)
+    def ask_host(self,host,kind,fingerprint):
+        answer=threading.Event()
+        result=[]
+        self.events.put((host,kind,fingerprint,answer,result))
+        while self.alive and not answer.wait(.2):pass
+        return bool(result and result[0])
+    def poll(self):
+        if not self.alive:return
+        while True:
+            try: host,kind,fp,answer,result=self.events.get_nowait()
+            except queue.Empty:break
+            result.append(messagebox.askyesno("Klucz hosta",f"{host}\n{kind}\n{fp}\n\nPorównaj z zaufanym odciskiem serwera. Zaakceptować?",parent=self))
+            answer.set()
+        dirty=False
+        for _ in range(100):
+            try: kind,value=self.conn.events.get_nowait()
+            except queue.Empty:break
+            if kind=="data":
+                self.stream.feed(self.decoder.decode(value))
+                dirty=True
+            elif kind=="connected":
+                self.connected=True
+                self.status.set("Połączono: "+self.row["host"])
+                self.resize()
+                self.text.focus_set()
+            elif kind=="error":
+                self.status.set(value)
+            elif kind=="closed":
+                self.connected=False
+                self.status.set("Rozłączono — "+self.status.get())
+        if dirty:self.render()
+        self.after(40,self.poll)
+    def render(self):
+        if self.text.tag_ranges("sel"):return
+        self.text.configure(state="normal")
+        self.text.delete("1.0","end")
+        colors={"black":"#000000","red":"#cc4444","green":"#44bb66","brown":"#d6b44b","blue":"#568be0","magenta":"#cc66cc","cyan":"#55cccc","white":"#eeeeee","brightblack":"#888888","brightred":"#ff7777","brightgreen":"#77ee88","brightbrown":"#ffee77","brightblue":"#88aaff","brightmagenta":"#ee88ee","brightcyan":"#88eeee","brightwhite":"#ffffff"}
+        def color(c,default):
+            return colors.get(c,("#"+c if len(c)==6 and all(x in "0123456789abcdefABCDEF" for x in c) else default))
+        for y in range(self.screen.lines):
+            line=self.screen.buffer[y]
+            for x in range(self.screen.columns):
+                ch=line[x]
+                fg=color(ch.fg,self.text.cget("foreground"))
+                bg=color(ch.bg,self.text.cget("background"))
+                if ch.reverse:fg,bg=bg,fg
+                tag="c"+fg+bg
+                if tag not in self.text.tag_names():
+                    self.text.tag_configure(tag,foreground=fg,background=bg)
+                self.text.insert("end",ch.data or " ",tag)
+            if y+1<self.screen.lines:self.text.insert("end","\n")
+        cur=self.screen.cursor
+        if not cur.hidden:
+            pos=f"{cur.y+1}.{cur.x}"
+            self.text.tag_add("cursor",pos,pos+"+1c")
+            self.text.tag_raise("cursor")
+        self.text.configure(state="disabled")
+    def resize(self,event=None):
+        if not self.alive:return
+        f=font.Font(font=self.text.cget("font"))
+        cols=max(20,self.text.winfo_width()//max(1,f.measure("M"))-1)
+        rows=max(5,self.text.winfo_height()//max(1,f.metrics("linespace"))-1)
+        if (cols,rows)!=(self.screen.columns,self.screen.lines):
+            self.screen.resize(lines=rows,columns=cols)
+            try:self.conn.resize(cols,rows)
+            except Exception:pass
+            self.render()
+    def wheel(self,e):
+        if e.delta>0:self.screen.prev_page()
+        else:self.screen.next_page()
+        self.render()
+        return "break"
+    def key(self,e):
+        ctrl=bool(e.state&4)
+        if ctrl:
+            try:
+                if self.registry.dispatch("Ctrl+"+e.keysym.upper(),self):return "break"
+            except Exception as exc:
+                self.status.set(str(exc))
+                return "break"
+        if not self.connected:return "break"
+        keys={"Return":"\r","BackSpace":"\x7f","Tab":"\t","Escape":"\x1b","Up":"\x1b[A","Down":"\x1b[B","Right":"\x1b[C","Left":"\x1b[D","Home":"\x1b[H","End":"\x1b[F","Delete":"\x1b[3~","Prior":"\x1b[5~","Next":"\x1b[6~","F1":"\x1bOP","F2":"\x1bOQ","F3":"\x1bOR","F4":"\x1bOS"}
+        value=keys.get(e.keysym,e.char)
+        if value:
+            self.text.tag_remove("sel","1.0","end")
+            self.send(value)
+        return "break"
+    def send(self,text):
+        try:self.conn.send(text.encode("utf-8"))
+        except Exception as e:self.status.set(str(e))
+    def selected_text(self):
+        try:return self.text.get("sel.first","sel.last")
+        except tk.TclError:return None
+    def copy_to_clipboard(self,text):
+        self.clipboard_clear()
+        self.clipboard_append(text)
+    def clipboard_text(self):
+        try:return self.clipboard_get()
+        except tk.TclError:return None
+    def send_interrupt(self):self.send("\x03")
+    def paste_text(self,text):
+        if not self.connected:return
+        if any(c in text for c in "\r\n") and not messagebox.askyesno("Wklejanie","Tekst wielowierszowy może wykonać polecenia. Wkleić?",parent=self):return
+        self.send(text)
+    def select_all(self):self.text.tag_add("sel","1.0","end-1c")
+    def find_text(self):
+        value=simpledialog.askstring("Znajdź","Tekst:",parent=self)
+        if value:
+            p=self.text.search(value,"1.0","end")
+            if p:
+                self.text.tag_remove("sel","1.0","end")
+                self.text.tag_add("sel",p,f"{p}+{len(value)}c")
+                self.text.see(p)
+    def edit(self):
+        if self.connected:
+            p=simpledialog.askstring("Edytor","Ścieżka bezwzględna lub nano /ścieżka:",parent=self)
+            if p:
+                p=nano_path(p) or p
+                if p.startswith("/"):self.open_editor(self,p)
+                else:messagebox.showerror("Edytor","Podaj ścieżkę bezwzględną.",parent=self)
+    def close(self):
+        self.alive=False
+        self.conn.close()

@@ -1,137 +1,199 @@
-"""Single-window test canvas. SSH is not implemented yet."""
+"""TermForge desktop application."""
 import os
 import sys
 import json
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk, messagebox
-from frame_core import atomic_json, Store
+from tkinter import ttk,messagebox,colorchooser
+from frame_core import Store,atomic_json
 from version_panel import VersionPanel
+from sessions import Sessions
+from terminal import Terminal
+from remote_editor import Editor
 from shortcuts.defaults import build_registry
 
 def self_test():
-    # Test the actual packaged Tk runtime and both built-in shortcut modules.
-    root = tk.Tk()
+    from tempfile import TemporaryDirectory
+    from sessions import crypt
+    from remote_editor import nano_path
+    import pyte
+    root=tk.Tk()
     root.withdraw()
     try:
-        area = tk.Text(root)
-        area.insert("1.0", "test")
-        assert area.get("1.0", "end-1c") == "test"
-        registry = build_registry()
-        class Probe:
-            copied = None
-            pasted = None
-            interrupted = False
-            def selected_text(self): return "test"
-            def copy_to_clipboard(self, text): self.copied = text
-            def clipboard_text(self): return "ąę"
-            def paste_text(self, text): self.pasted = text
-            def send_interrupt(self): self.interrupted = True
-        probe = Probe()
-        assert registry.dispatch("Ctrl+C", probe) and probe.copied == "test"
-        assert registry.dispatch("Ctrl+V", probe) and probe.pasted == "ąę"
-        probe.selected_text = lambda: None
-        assert registry.dispatch("Ctrl+C", probe) and probe.interrupted
+        assert crypt(crypt("ąę".encode()),True)=="ąę".encode()
+        with TemporaryDirectory() as d:
+            s=Sessions(d)
+            s.save("test","127.0.0.1",22,"root","test")
+            assert s.password(s.list()[0])=="test"
+        screen=pyte.Screen(80,24)
+        pyte.Stream(screen).feed("test")
+        assert screen.display[0].startswith("test")
+        assert nano_path("nano /etc/test")=="/etc/test"
+        assert build_registry()
         root.update_idletasks()
-    finally:
-        root.destroy()
+    finally:root.destroy()
     return 0
 
 def main():
-    if "--self-test" in sys.argv:
-        return self_test()
-    root = tk.Tk()
-    if not all(os.environ.get(k) for k in ("TERMFORGE_DATA", "TERMFORGE_READY", "TERMFORGE_VERSION")):
+    if "--self-test" in sys.argv:return self_test()
+    root=tk.Tk()
+    if not all(os.environ.get(k) for k in ("TERMFORGE_DATA","TERMFORGE_READY","TERMFORGE_VERSION")):
         root.withdraw()
-        messagebox.showerror("TermForge", "Uruchom TermForge.exe zamiast wewnętrznego pliku aplikacji.")
+        messagebox.showerror("TermForge","Uruchom TermForge.exe.")
         root.destroy()
         return 1
-    v = os.environ["TERMFORGE_VERSION"]
-    data = Path(os.environ["TERMFORGE_DATA"])
-    marker = Path(os.environ["TERMFORGE_READY"])
-    store = Store(data.parent)
-    root.title("TermForge " + v)
-    root.geometry("900x580")
-    root.minsize(650, 400)
-    result = 0
-    tabs = ttk.Notebook(root)
-    tabs.pack(fill="both", expand=True)
-    pane = ttk.Frame(tabs, padding=12)
-    tabs.add(pane, text="Terminal")
-    ttk.Label(pane, text="TermForge — pole testowe, jeszcze bez SSH").pack(anchor="w")
-    area = tk.Text(pane, background="#15191e", foreground="#e7edf3", insertbackground="white", undo=True, font=("Consolas", 12))
-    area.pack(fill="both", expand=True, pady=10)
-    path = data / "demo.json"
-    if path.exists():
-        area.insert("1.0", json.loads(path.read_text(encoding="utf-8")).get("note", ""))
-    def save():
-        atomic_json(path, {"note": area.get("1.0", "end-1c")})
-    ttk.Button(pane, text="Zapisz wspólną notatkę", command=save).pack(anchor="w")
-    status = tk.StringVar(value="Tryb testowy")
-    ttk.Label(pane, textvariable=status).pack(anchor="w")
-    class Context:
-        def selected_text(self):
-            try:
-                return area.get("sel.first", "sel.last")
-            except tk.TclError:
-                return None
-        def copy_to_clipboard(self, text):
-            root.clipboard_clear()
-            root.clipboard_append(text)
-        def clipboard_text(self):
-            try:
-                return root.clipboard_get()
-            except tk.TclError:
-                return None
-        def send_interrupt(self):
-            status.set("Ctrl+C bez zaznaczenia: test przerwania (bez SSH)")
-        def paste_text(self, text):
-            if area.tag_ranges("sel"):
-                area.delete("sel.first", "sel.last")
-            area.insert("insert", text)
-    registry = build_registry()
-    context = Context()
-    def handle(key):
-        try:
-            return "break" if registry.dispatch(key, context) else None
+    data=Path(os.environ["TERMFORGE_DATA"])
+    store=Store(data.parent)
+    sessions=Sessions(data)
+    settings_path=data/"appearance.json"
+    settings=json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
+    root.title("TermForge "+os.environ["TERMFORGE_VERSION"])
+    root.geometry("1000x650")
+    root.minsize(720,440)
+    tabs=ttk.Notebook(root)
+    tabs.pack(fill="both",expand=True)
+    home=ttk.Frame(tabs,padding=18)
+    tabs.add(home,text="Sesje")
+    left=ttk.Frame(home)
+    left.pack(side="left",fill="both",expand=True,padx=(0,20))
+    ttk.Label(left,text="Zapisane sesje",font=("Segoe UI",15,"bold")).pack(anchor="w")
+    listing=tk.Listbox(left,font=("Segoe UI",12),exportselection=False)
+    listing.pack(fill="both",expand=True,pady=8)
+    right=ttk.Frame(home)
+    right.pack(side="right",fill="both",expand=True)
+    ttk.Label(right,text="Połączenie SSH",font=("Segoe UI",18,"bold")).pack(anchor="w",pady=(0,15))
+    fields={}
+    for key,label,default in (("name","Nazwa sesji",""),("host","Adres IP / host",""),("port","Port","22"),("user","Login","root"),("password","Hasło","")):
+        ttk.Label(right,text=label).pack(anchor="w")
+        fields[key]=tk.StringVar(value=default)
+        ttk.Entry(right,textvariable=fields[key],show="*" if key=="password" else "").pack(fill="x",pady=(0,8))
+    remember=tk.BooleanVar(value=True)
+    ttk.Checkbutton(right,text="Zapisuj hasło",variable=remember).pack(anchor="w")
+    selected=None
+    rows=[]
+    def reload():
+        nonlocal rows
+        rows=sessions.list()
+        listing.delete(0,"end")
+        for r in rows:listing.insert("end",r["name"]+" — "+r["host"])
+    def load(event=None):
+        nonlocal selected
+        if not listing.curselection():return
+        r=rows[listing.curselection()[0]]
+        selected=r["id"]
+        for key in ("name","host","port","user"):fields[key].set(r[key])
+        try:fields["password"].set(sessions.password(r))
         except Exception as e:
-            status.set(str(e))
-            return "break"
-    for letter in ("c", "v"):
-        for symbol in (letter, letter.upper()):
-            area.bind("<Control-KeyPress-" + symbol + ">", lambda event, k=letter: handle("Ctrl+" + k.upper()))
+            fields["password"].set("")
+            messagebox.showerror("Hasło",str(e))
+    def new():
+        nonlocal selected
+        selected=None
+        listing.selection_clear(0,"end")
+        for k,v in fields.items():v.set("22" if k=="port" else ("root" if k=="user" else ""))
+    def save():
+        nonlocal selected
+        try:
+            selected=sessions.save(fields["name"].get() or fields["host"].get(),fields["host"].get(),fields["port"].get(),fields["user"].get(),fields["password"].get() if remember.get() else "",selected)
+            reload()
+        except Exception as e:messagebox.showerror("Sesja",str(e))
+    def delete():
+        if selected and messagebox.askyesno("Sesje","Usunąć sesję?"):
+            sessions.delete(selected)
+            new()
+            reload()
+    active=[]
+    editors=[]
+    def close_editor(editor):
+        tabs.forget(editor)
+        editors.remove(editor)
+        editor.destroy()
+    def open_editor(term,path):
+        try:
+            ed=Editor(tabs,term.conn,path,close_editor)
+            ed.term=term
+            editors.append(ed)
+            tabs.add(ed,text=Path(path).name)
+            tabs.select(ed)
+        except Exception as e:messagebox.showerror("Edytor",str(e))
+    def connect():
+        try:
+            row={k:fields[k].get().strip() for k in ("name","host","port","user")}
+            row["port"]=int(row["port"])
+            if not row["host"] or not row["user"] or not 1<=row["port"]<=65535:raise ValueError("Uzupełnij adres, port i login.")
+            term=Terminal(tabs,data,row,fields["password"].get(),open_editor,settings)
+            active.append(term)
+            tabs.add(term,text=row["name"] or row["host"])
+            def disconnect():
+                for ed in list(editors):
+                    if ed.term is term:
+                        ed.close()
+                        if ed in editors:return
+                term.close()
+                active.remove(term)
+                tabs.forget(term)
+                term.destroy()
+            ttk.Button(term,text="Zamknij sesję",command=disconnect).pack(anchor="e")
+            tabs.select(term)
+        except Exception as e:messagebox.showerror("SSH",str(e))
+    listing.bind("<<ListboxSelect>>",load)
+    listing.bind("<Double-1>",lambda e:(load(),connect()))
+    for label,fn in (("Połącz",connect),("Zapisz sesję",save),("Nowa",new),("Usuń",delete)):
+        ttk.Button(right,text=label,command=fn).pack(fill="x",pady=3)
+    reload()
+    result=0
+    def can_exit():
+        if active and not messagebox.askyesno("TermForge","Zamknąć aktywne sesje SSH?"):return False
+        for ed in editors:
+            if not ed.can_close():return False
+        for ed in editors:ed.sftp.close()
+        for term in active:term.close()
+        return True
     def restart():
         nonlocal result
-        save()
-        result = 42
+        result=42
         root.quit()
-    panel = VersionPanel(tabs, store, restart)
-    tabs.add(panel, text="Ustawienia / Aktualizacje")
+    panel=VersionPanel(tabs,store,restart)
+    tabs.add(panel,text="Ustawienia / Aktualizacje")
+    # Require the user to close active sessions before changing version.
+    def guard_update(event=None):
+        if active or editors:
+            messagebox.showinfo("TermForge","Zamknij sesje i edytory przed zmianą wersji.")
+            tabs.select(home)
+    for b in panel.buttons[1:]:
+        original=b.cget("command")
+        b.configure(command=lambda cmd=original: guard_update() if active or editors else root.tk.call(cmd))
+    appearance=ttk.Frame(tabs,padding=18)
+    tabs.add(appearance,text="Wygląd i skróty")
+    ttk.Label(appearance,text="Ustawienia nowych sesji").pack(anchor="w")
+    size=tk.IntVar(value=settings.get("font_size",12))
+    ttk.Spinbox(appearance,from_=8,to=32,textvariable=size,width=8).pack(anchor="w")
+    def color(key):
+        value=colorchooser.askcolor(settings.get(key,"#101010"),parent=root)[1]
+        if value:settings[key]=value
+    ttk.Button(appearance,text="Kolor tła",command=lambda:color("background")).pack(anchor="w")
+    ttk.Button(appearance,text="Kolor tekstu",command=lambda:color("foreground")).pack(anchor="w")
+    switches={}
+    for k in ("ctrl_c","ctrl_v","ctrl_a","ctrl_f"):
+        switches[k]=tk.BooleanVar(value=k not in settings.get("disabled",[]))
+        ttk.Checkbutton(appearance,text=k.replace("_","+").upper(),variable=switches[k]).pack(anchor="w")
+    def save_settings():
+        try:
+            n=size.get()
+            if not 8<=n<=32:raise ValueError("Rozmiar 8–32")
+            settings["font_size"]=n
+            settings["disabled"]=[k for k,v in switches.items() if not v.get()]
+            atomic_json(settings_path,settings)
+        except Exception as e:messagebox.showerror("Ustawienia",str(e))
+    ttk.Button(appearance,text="Zapisz ustawienia",command=save_settings).pack(anchor="w")
     def close():
-        if not panel.busy:
-            root.quit()
-    root.protocol("WM_DELETE_WINDOW", close)
-    def recover():
-        nonlocal result
-        if not panel.busy:
-            result = 43
-            root.quit()
-    ttk.Button(panel, text="Tryb odzyskiwania", command=recover).pack(anchor="w")
+        if not panel.busy and can_exit():root.quit()
+    root.protocol("WM_DELETE_WINDOW",close)
     root.update_idletasks()
-    root.after(200, marker.touch)
-    def show_notice():
-        notice = store.run / "notice.json"
-        if notice.exists():
-            try:
-                status.set(json.loads(notice.read_text(encoding="utf-8"))["message"])
-                notice.unlink()
-            except (OSError, ValueError, KeyError):
-                pass
-    root.after(1000, show_notice)
-    root.after(800, panel.check)
+    root.after(200,Path(os.environ["TERMFORGE_READY"]).touch)
     root.mainloop()
     root.destroy()
     return result
 
-if __name__ == "__main__":
+if __name__=="__main__":
     raise SystemExit(main())

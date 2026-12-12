@@ -1,5 +1,6 @@
-# TermForge
-Wersja ramy 1.2.0, płótno 0.3.0. Pobierz TermForge-windows-x64.zip z Releases, rozpakuj i uruchom TermForge.exe. Nie uruchamiaj wewnętrznego TermForge-App.exe. Rama jest ukrytym procesem; przy pierwszym uruchomieniu lub awarii pokazuje ekran odzyskiwania. Płótno otwiera jedno okno z zakładką Terminal oraz Ustawienia / Aktualizacje. Aktualizacja i rollback zamykają płótno i uruchamiają wybraną wersję przez ramę. Dane i stare wersje pozostają w %LOCALAPPDATA%/TermForge. SHA-256 sprawdza integralność pakietu, nie jest podpisem wydawcy. Pierwsze przejście z ramy 1.0.0 wymaga ręcznego pobrania nowego EXE; kolejne aktualizacje płótna są w ustawieniach. Starsze płótno 0.1.0 nie ma zintegrowanych ustawień. SSH jeszcze nie zaimplementowano. Ctrl+C i Ctrl+V są oddzielnymi modułami, podłączonymi do pola testowego. Testy: python -m unittest -v.
-
-## Automatyczne aktualizacje (rama 1.2.0, płótno 0.3.0)
-Przy starcie rama sprawdza GitHub, pobiera i weryfikuje nowy pakiet, wykonuje izolowany test Tk i skrótów, następnie aktywuje wersję. Awaria testu pozostawia dotychczasową wersję. Przy awarii uruchomienia działa dotychczasowy rollback. Ręczne cofnięcie nie powoduje natychmiastowej reinstalacji tej samej wersji; następne nowsze wydanie może zostać zainstalowane. Test nie sprawdza SSH ani wszystkich możliwych błędów. Wymagana jednorazowa wymiana ramy na 1.2.0.
+# TermForge 0.4.0
+Windows x64. Start: TermForge.exe. Rama 1.2.0 pozostaje niezależna.
+Sesje SSH: IP/host, port, login, zapis hasła przez Windows DPAPI (to samo konto Windows), lista zapisanych sesji i karty terminala.
+Terminal: Paramiko, Pyte, Ctrl+C/V/A/F jako osobne moduły, ustawienia kolorów i rozmiaru czcionki. Weryfikuj odcisk klucza hosta przed zaakceptowaniem. Zmiana klucza blokuje połączenie.
+Edytor SFTP: przycisk Edytuj plik, ścieżka bezwzględna, UTF-8, zapis jawny i wykrycie zmiany zawartości. Brak sudo, brak pełnego przechwytywania polecenia nano, brak pełnej emulacji xterm i podświetlania składni. Nie wszystkie kombinacje klawiszy i tryby terminala są jeszcze obsługiwane. Wymaga testów z rzeczywistym serwerem.
+Aktualizacje automatyczne przy starcie, SHA-256, test EXE, rollback w ustawieniach. Nie zamykać aktywnych sesji podczas aktualizacji.
