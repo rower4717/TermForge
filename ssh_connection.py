@@ -29,11 +29,13 @@ class Connection:
                 if path.exists():
                     self.client.load_host_keys(str(path))
                 self.client.set_missing_host_key_policy(VerifyHost(path,self.ask))
+                self.events.put(("activity","Łączenie SSH / uwierzytelnianie"))
                 self.client.connect(host, port=port, username=user, password=password or None,
                                     look_for_keys=not bool(password), allow_agent=not bool(password),
                                     timeout=12, auth_timeout=20, banner_timeout=15)
                 if self.closed.is_set():
                     return
+                self.events.put(("activity","Otwieranie terminala zdalnego"))
                 self.channel = self.client.invoke_shell(term="xterm-256color",width=cols,height=rows)
                 self.events.put(("connected", None))
                 while not self.closed.is_set():

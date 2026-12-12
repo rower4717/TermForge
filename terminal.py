@@ -34,6 +34,10 @@ class Terminal(ttk.Frame):
         bar=ttk.Frame(self)
         bar.pack(fill="x")
         self.status=tk.StringVar(value="Łączenie…")
+        self.activity=tk.StringVar(value="Nawiązywanie połączenia SSH")
+        self.rx=0
+        self.tx=0
+        self.idle_job=None
         ttk.Label(bar,textvariable=self.status).pack(side="left")
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
         self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
@@ -62,6 +66,7 @@ class Terminal(ttk.Frame):
         while True:
             try: host,kind,fp,answer,result=self.events.get_nowait()
             except queue.Empty:break
+            self.activity.set("Oczekiwanie na akceptację klucza hosta")
             result.append(messagebox.askyesno("Klucz hosta",f"{host}\n{kind}\n{fp}\n\nPorównaj z zaufanym odciskiem serwera. Zaakceptować?",parent=self))
             answer.set()
         dirty=False
@@ -69,17 +74,24 @@ class Terminal(ttk.Frame):
             try: kind,value=self.conn.events.get_nowait()
             except queue.Empty:break
             if kind=="data":
+                self.rx+=len(value)
+                self.note_activity("Odbieranie danych")
                 self.stream.feed(self.decoder.decode(value))
                 dirty=True
+            elif kind=="activity":
+                self.activity.set(value)
             elif kind=="connected":
                 self.connected=True
+                self.note_activity("Połączono")
                 self.status.set("Połączono: "+self.row["host"])
                 self.resize()
                 self.text.focus_set()
             elif kind=="error":
                 self.status.set(value)
+                self.activity.set("Błąd połączenia: "+value)
             elif kind=="closed":
                 self.connected=False
+                self.activity.set("Rozłączono")
                 self.status.set("Rozłączono — "+self.status.get())
         if dirty:self.render()
         self.after(40,self.poll)
@@ -181,9 +193,22 @@ class Terminal(ttk.Frame):
             self.send(value)
             if self.pending_render:self.render()
         return "break"
+    def note_activity(self,label):
+        if self.idle_job is not None:self.after_cancel(self.idle_job)
+        self.activity.set(label)
+        self.idle_job=self.after(1800,self.idle_activity)
+    def idle_activity(self):
+        self.idle_job=None
+        if self.connected:self.activity.set("Połączono — oczekiwanie na dane")
     def send(self,text):
-        try:self.conn.send(text.encode("utf-8"))
-        except Exception as e:self.status.set(str(e))
+        try:
+            raw=text.encode("utf-8")
+            self.conn.send(raw)
+            self.tx+=len(raw)
+            self.note_activity("Wysłano dane do serwera")
+        except Exception as e:
+            self.status.set(str(e))
+            self.activity.set("Błąd wysyłania")
     def selected_text(self):
         return copy_selection(self.selection,lambda row,start,end:self.text.get(f"{row}.{start}",f"{row}.{end}"))
     def copy_to_clipboard(self,text):

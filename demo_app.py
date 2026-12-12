@@ -187,14 +187,29 @@ def main():
         result=42
         root.quit()
     update_status=tk.StringVar(value="")
+    activity_status=tk.StringVar(value="Gotowy — wybierz sesję")
+    transfer_status=tk.StringVar(value="")
     footer=ttk.Frame(root)
     footer.pack(side="bottom",fill="x",before=tabs)
-    ttk.Label(footer,textvariable=update_status).pack(side="left",padx=6)
-    update_bar=ttk.Progressbar(footer,length=180)
+    ttk.Label(footer,textvariable=activity_status).pack(side="left",padx=6)
+    ttk.Label(footer,textvariable=transfer_status).pack(side="right",padx=6)
+    update_line=ttk.Frame(root)
+    ttk.Label(update_line,textvariable=update_status).pack(side="left",padx=6)
+    update_bar=ttk.Progressbar(update_line,length=180)
     update_bar.pack(side="right",padx=6,pady=3)
-    footer.pack_forget()
+    def refresh_activity():
+        current=tabs.select()
+        term=next((x for x in active if str(x)==current),None)
+        if term:
+            activity_status.set(term.activity.get())
+            transfer_status.set(f"↑ {term.tx/1024:.1f} KB   ↓ {term.rx/1024:.1f} KB")
+        else:
+            activity_status.set("Edytor pliku" if any(str(x)==current for x in editors) else "Gotowy — aktywne sesje: "+str(len(active)))
+            transfer_status.set("")
+        root.after(200,refresh_activity)
+    refresh_activity()
     def report_progress(stage,done,total):
-        if not footer.winfo_manager():footer.pack(side="bottom",fill="x",before=tabs)
+        if not update_line.winfo_manager():update_line.pack(side="bottom",fill="x",before=tabs)
         update_status.set(stage)
         update_bar.stop()
         if total:
