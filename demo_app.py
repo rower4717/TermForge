@@ -186,7 +186,23 @@ def main():
         nonlocal result
         result=42
         root.quit()
-    panel=VersionPanel(tabs,store,restart)
+    update_status=tk.StringVar(value="")
+    footer=ttk.Frame(root)
+    footer.pack(side="bottom",fill="x",before=tabs)
+    ttk.Label(footer,textvariable=update_status).pack(side="left",padx=6)
+    update_bar=ttk.Progressbar(footer,length=180)
+    update_bar.pack(side="right",padx=6,pady=3)
+    footer.pack_forget()
+    def report_progress(stage,done,total):
+        if not footer.winfo_manager():footer.pack(side="bottom",fill="x",before=tabs)
+        update_status.set(stage)
+        update_bar.stop()
+        if total:
+            update_bar.configure(mode="determinate",value=min(100,100*done/total))
+        else:
+            update_bar.configure(mode="indeterminate")
+            update_bar.start(12)
+    panel=VersionPanel(tabs,store,restart,report_progress)
     tabs.add(panel,text="Ustawienia / Aktualizacje")
     # Require the user to close active sessions before changing version.
     def guard_update(event=None):

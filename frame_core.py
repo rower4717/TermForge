@@ -58,14 +58,20 @@ def latest_release():
             raise ValueError("Nieoczekiwany adres pakietu")
     return v, base + name, base + name + ".sha256"
 
-def download(url, dest, limit=LIMIT):
+def download(url, dest, limit=LIMIT, progress=None):
     with request(url) as r, open(dest, "wb") as f:
         total = 0
+        try:
+            expected = int(r.headers.get("Content-Length", "0"))
+        except (ValueError, AttributeError):
+            expected = 0
+        if progress: progress(0, expected)
         while chunk := r.read(128 * 1024):
             total += len(chunk)
             if total > limit:
                 raise ValueError("Przekroczono limit rozmiaru")
             f.write(chunk)
+            if progress: progress(total, expected)
 
 def digest(path):
     with open(path, "rb") as f:
@@ -157,13 +163,15 @@ class Store:
             if stage.exists():
                 shutil.rmtree(stage, ignore_errors=True)
 
-    def install_remote(self, release):
+    def install_remote(self, release, progress=None):
         v, url, hash_url = release
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             p = Path(tmp) / "package.zip"
             h = Path(tmp) / "package.sha256"
+            if progress: progress("Pobieranie sumy SHA-256",0,0)
             download(hash_url, h, 4096)
-            download(url, p)
+            download(url, p, progress=(lambda done,total: progress("Pobieranie aktualizacji",done,total)) if progress else None)
+            if progress: progress("Weryfikacja i rozpakowywanie",0,0)
             self.install(p, h.read_text(encoding="ascii").split()[0], v)
         return v
 
