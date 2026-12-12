@@ -7,7 +7,7 @@ from tkinter import ttk,messagebox,simpledialog,font
 import pyte
 from ssh_worker import RemoteConnection
 from command_buttons import configured,command_text
-from terminal_batch import drain
+from terminal_batch import drain,poll_delay
 from diagnostics import Log,clock,elapsed,counts
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
@@ -70,7 +70,7 @@ class Terminal(ttk.Frame):
         self.replaying=existing is not None
         self.conn.start_poll(self.ask_host)
         self.log.emit("attach",replay=self.replaying)
-        self.after(40,self.poll)
+        self.after(poll_delay(self.conn.events),self.poll)
     def refresh_commands(self):
         for widget in self.command_bar.winfo_children():widget.destroy()
         self.command_widgets=[]
