@@ -5,13 +5,16 @@ import queue
 import threading
 import paramiko
 
+class HostRejected(paramiko.SSHException):
+    pass
+
 class VerifyHost(paramiko.MissingHostKeyPolicy):
     def __init__(self, path, ask):
         self.path, self.ask = path, ask
     def missing_host_key(self, client, hostname, key):
         fp = base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
         if not self.ask(hostname, key.get_name(), "SHA256:" + fp):
-            raise paramiko.SSHException("Klucz hosta nie został zaakceptowany")
+            raise HostRejected("Klucz hosta nie został zaakceptowany")
         client.get_host_keys().add(hostname, key.get_name(), key)
         client.save_host_keys(str(self.path))
 
@@ -36,16 +39,19 @@ class Connection:
                 if self.closed.is_set():
                     return
                 self.events.put(("activity","Otwieranie terminala zdalnego"))
+                self.client.get_transport().set_keepalive(10)
                 self.channel = self.client.invoke_shell(term="xterm-256color",width=cols,height=rows)
                 self.events.put(("connected", None))
                 while not self.closed.is_set():
                     chunk = self.channel.recv(65536)
                     if not chunk:
+                        if self.channel.exit_status_ready() and self.channel.recv_exit_status()==0:
+                            self.events.put(("clean_exit",None))
                         break
                     self.events.put(("data", chunk))
             except Exception as e:
                 if not self.closed.is_set():
-                    self.events.put(("error", str(e)))
+                    self.events.put(("fatal" if isinstance(e,(paramiko.AuthenticationException,paramiko.BadHostKeyException,HostRejected)) else "error", str(e)))
             finally:
                 self.client.close()
                 self.events.put(("closed", None))
@@ -53,6 +59,8 @@ class Connection:
     def send(self, data):
         if self.channel and not self.closed.is_set():
             self.channel.sendall(data)
+        else:
+            raise ConnectionError("Brak aktywnego kanału SSH")
     def resize(self, cols, rows):
         if self.channel and not self.channel.closed:
             self.channel.resize_pty(width=cols,height=rows)

@@ -259,6 +259,8 @@ def main():
     ttk.Label(appearance,text="Motyw programu").pack(anchor="w")
     theme=tk.StringVar(value=settings.get("theme","Systemowy"))
     ttk.Combobox(appearance,textvariable=theme,values=("Jasny","Ciemny","Systemowy"),state="readonly").pack(anchor="w",pady=6)
+    auto_reconnect=tk.BooleanVar(value=settings.get("auto_reconnect",True))
+    ttk.Checkbutton(appearance,text="Automatycznie połącz ponownie po utracie SSH",variable=auto_reconnect).pack(anchor="w")
     size=tk.IntVar(value=settings.get("font_size",12))
     ttk.Spinbox(appearance,from_=8,to=32,textvariable=size,width=8).pack(anchor="w")
     def color(key):
@@ -277,6 +279,7 @@ def main():
             n=size.get()
             if not 8<=n<=32:raise ValueError("Rozmiar 8–32")
             settings["font_size"]=n
+            settings["auto_reconnect"]=auto_reconnect.get()
             settings["theme"]=theme.get()
             apply_theme(root,theme.get())
             settings["disabled"]=[k for k,v in switches.items() if not v.get()]
