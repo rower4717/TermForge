@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from frame_core import atomic_json
 from sessions import crypt
 from reconnect import delay, should_retry
-from paste_diagnostics import now,ms
 
 def enc(b):return base64.b64encode(b).decode("ascii")
 def dec(s):return base64.b64decode(s,validate=True)
@@ -94,12 +93,7 @@ class Engine:
             return None
         if op=="send":
             if self.state!="connected":raise ConnectionError("Brak SSH")
-            received=now()
-            raw=dec(args[0])
-            start=now()
-            self.conn.send(raw)
-            end=now()
-            return {"ssh_send_ms":ms(start,end),"worker_received_ms":ms(received,start)}
+            self.conn.send(dec(args[0]));return None
         if op=="resize":
             cols,rows=map(int,args)
             if not (20<=cols<=1000 and 5<=rows<=500):raise ValueError("Invalid size")

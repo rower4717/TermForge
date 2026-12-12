@@ -7,7 +7,6 @@ from tkinter import ttk,messagebox,simpledialog,font
 import pyte
 from ssh_worker import RemoteConnection
 from command_buttons import configured,command_text
-from paste_diagnostics import PasteTrace,now,append_report
 from terminal_batch import drain
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
@@ -28,8 +27,6 @@ class Terminal(ttk.Frame):
         self.alive=True
         self.connected=False
         self.settings=settings
-        self.trace=PasteTrace()
-        self.trace_path=data/"paste-diagnostics.jsonl"
         self.selecting=False
         self.pending_render=False
         self.selection=[]
@@ -111,13 +108,11 @@ class Terminal(ttk.Frame):
         dirty=False
         for kind,value in drain(self.conn.events):
             if kind=="data":
-                value,chunk_count=value
-                started=now()
+                value,_=value
                 self.rx+=len(value)
                 self.note_activity("Odbieranie danych")
                 self.stream.feed(self.decoder.decode(value))
                 self.cwd=directory(self.screen.display) or self.cwd
-                self.trace.receive(len(value),started,now(),chunk_count)
                 dirty=True
             elif kind=="activity":
                 self.activity.set(value)
@@ -144,13 +139,11 @@ class Terminal(ttk.Frame):
                 self.status.set("Rozłączono — "+self.status.get())
         if dirty:self.render()
         if self.replaying and self.conn.events.empty():self.replaying=False
-        self.log_trace(self.trace.tick())
         self.after(40,self.poll)
     def render(self):
         if self.selecting or self.selection:
             self.pending_render=True
             return
-        started=now()
         self.pending_render=False
         self.text.configure(state="normal")
         self.text.delete("1.0","end")
@@ -190,7 +183,6 @@ class Terminal(ttk.Frame):
             self.text.tag_raise("cursor")
         self.text.tag_raise("tf_selection")
         self.text.configure(state="disabled")
-        self.trace.render(started,now())
     def resize(self,event=None):
         if not self.alive or getattr(self,"replaying",False):return
         f=font.Font(font=self.text.cget("font"))
@@ -263,22 +255,15 @@ class Terminal(ttk.Frame):
     def idle_activity(self):
         self.idle_job=None
         if self.connected:self.activity.set("Połączono — oczekiwanie na dane")
-    def log_trace(self,row):
-        if row is not None:
-            try:append_report(self.trace_path,row)
-            except OSError:self.activity.set("Błąd zapisu diagnostyki")
-    def send(self,text,measure=False):
+    def send(self,text):
         try:
             raw=text.encode("utf-8")
-            start=now()
-            result=self.conn.send(raw)
-            if measure:self.trace.sent(start,now(),result)
+            self.conn.send(raw)
             self.tx+=len(raw)
             self.note_activity("Wysłano dane do serwera")
         except Exception as e:
             self.status.set(str(e))
             self.activity.set("Błąd wysyłania")
-            if measure:self.log_trace(self.trace.finish("send_error"))
     def selected_text(self):
         return copy_selection(self.selection,lambda row,start,end:self.text.get(f"{row}.{start}",f"{row}.{end}"))
     def copy_to_clipboard(self,text):
@@ -290,12 +275,8 @@ class Terminal(ttk.Frame):
     def send_interrupt(self):self.send("\x03")
     def paste_text(self,text):
         if not self.connected:return
-        measure=self.settings.get("paste_diagnostics",False)
-        if measure:
-            self.log_trace(self.trace.finish("next_paste"))
-            self.trace.begin(len(text.encode("utf-8")))
         self.clear_selection()
-        self.send(text,measure=measure)
+        self.send(text)
         if self.pending_render:self.render()
     def select_all(self):self.set_selection("1.0",self.text.index("end-1c"))
     def find_text(self):
