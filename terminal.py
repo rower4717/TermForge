@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog,font
 import pyte
 from ssh_worker import RemoteConnection
+from command_buttons import configured
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
 from shortcuts.ctrl_f import MODULE as CTRL_F
@@ -40,7 +41,12 @@ class Terminal(ttk.Frame):
         self.rx=0
         self.tx=0
         self.idle_job=None
+        ttk.Label(bar,text=self.row["host"]).pack(side="left",padx=(4,8))
         ttk.Label(bar,textvariable=self.status).pack(side="left")
+        self.command_bar=ttk.Frame(bar)
+        self.command_bar.pack(side="left",fill="x",expand=True)
+        self.command_widgets=[]
+        self.refresh_commands()
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
         self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
         self.text.pack(fill="both",expand=True)
@@ -61,6 +67,25 @@ class Terminal(ttk.Frame):
         self.replaying=existing is not None
         self.conn.start_poll(self.ask_host)
         self.after(40,self.poll)
+    def refresh_commands(self):
+        for widget in self.command_bar.winfo_children():widget.destroy()
+        self.command_widgets=[]
+        items=configured(self.settings)
+        for item in items[:6]:
+            b=ttk.Button(self.command_bar,text=item["label"],command=lambda cmd=item["command"]:self.insert_command(cmd),state="normal" if self.connected else "disabled")
+            b.pack(side="left",padx=2)
+            self.command_widgets.append(b)
+        if len(items)>6:
+            more=ttk.Menubutton(self.command_bar,text="Więcej",state="normal" if self.connected else "disabled")
+            menu=tk.Menu(more,tearoff=False)
+            for item in items[6:]:menu.add_command(label=item["label"],command=lambda cmd=item["command"]:self.insert_command(cmd))
+            more.configure(menu=menu)
+            more.pack(side="left",padx=2)
+            self.command_widgets.append(more)
+    def insert_command(self,command):
+        if self.connected and not getattr(self,"replaying",False):
+            self.paste_text(command)
+            self.text.focus_set()
     def toggle_reconnect(self):
         try:self.conn.rpc("auto",self.auto_reconnect.get())
         except Exception as e:
@@ -98,6 +123,7 @@ class Terminal(ttk.Frame):
                 dirty=True
             elif kind=="connected":
                 self.connected=True
+                for widget in self.command_widgets:widget.configure(state="normal")
                 self.cwd=None
                 self.decoder.reset()
                 self.note_activity("Połączono")
@@ -109,6 +135,7 @@ class Terminal(ttk.Frame):
                 self.activity.set("Błąd połączenia: "+value)
             elif kind=="closed":
                 self.connected=False
+                for widget in self.command_widgets:widget.configure(state="disabled")
                 self.activity.set("Rozłączono")
                 self.status.set("Rozłączono — "+self.status.get())
         if dirty:self.render()

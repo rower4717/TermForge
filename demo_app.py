@@ -14,6 +14,7 @@ from appearance import apply_theme, CloseNotebook
 from help_page import HelpPage
 from terminal import Terminal
 from ssh_worker import discover,worker_main
+from command_buttons import CommandSettings
 from remote_editor import Editor
 from shortcuts.defaults import build_registry
 
@@ -260,6 +261,13 @@ def main():
     panel.allow_update=allow_update
     appearance=ttk.Frame(sections,padding=18)
     sections.insert(0,appearance,text="Wygląd i skróty")
+    def save_commands(items):
+        updated=dict(settings,command_buttons=items)
+        atomic_json(settings_path,updated)
+        settings.update(updated)
+        for term in active:term.refresh_commands()
+    commands_page=CommandSettings(sections,settings,save_commands)
+    sections.add(commands_page,text="Przyciski poleceń")
     sections.select(appearance)
     ttk.Label(appearance,text="Ustawienia nowych sesji").pack(anchor="w")
     ttk.Label(appearance,text="Motyw programu").pack(anchor="w")
