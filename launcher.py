@@ -8,12 +8,14 @@ import tkinter as tk
 from tkinter import messagebox
 from frame_core import Store, latest_release, atomic_json
 from recovery import Recovery
+from app_icon import set_icon, app_id
 
 from auto_update import auto_update, record_notice
 
-FRAME_VERSION = "1.2.0"
+FRAME_VERSION = "1.2.1"
 
 def main():
+    app_id()
     if sys.platform == "win32":
         k = ctypes.WinDLL("kernel32", use_last_error=True)
         k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
@@ -40,6 +42,7 @@ def main():
         try:
             if error is not None or not store.valid(store.state()["active"]):
                 root = tk.Tk()
+                set_icon(root)
                 recovery = Recovery(root, store, error)
                 root.mainloop()
                 if not recovery.launch:

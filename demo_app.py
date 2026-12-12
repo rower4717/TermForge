@@ -4,6 +4,7 @@ import sys
 import json
 from pathlib import Path
 from dpi_support import enable_dpi, configure_scaling
+from app_icon import set_icon, app_id
 import tkinter as tk
 from tkinter import ttk,messagebox,colorchooser
 from frame_core import Store,atomic_json
@@ -21,7 +22,9 @@ def self_test():
     from remote_editor import nano_path
     import pyte
     enable_dpi()
+    app_id()
     root=tk.Tk()
+    set_icon(root)
     configure_scaling(root)
     root.withdraw()
     try:
@@ -68,7 +71,9 @@ def self_test():
 def main():
     if "--self-test" in sys.argv:return self_test()
     enable_dpi()
+    app_id()
     root=tk.Tk()
+    set_icon(root)
     configure_scaling(root)
     if not all(os.environ.get(k) for k in ("TERMFORGE_DATA","TERMFORGE_READY","TERMFORGE_VERSION")):
         root.withdraw()
