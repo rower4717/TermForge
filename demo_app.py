@@ -223,21 +223,26 @@ def main():
         else:
             update_bar.configure(mode="indeterminate")
             update_bar.start(12)
-    panel=VersionPanel(tabs,store,restart,report_progress)
-    tabs.add(panel,text="Ustawienia / Aktualizacje")
+    settings_page=ttk.Frame(tabs,padding=8)
+    tabs.add(settings_page,text="Ustawienia")
+    sections=ttk.Notebook(settings_page)
+    sections.pack(fill="both",expand=True)
+    panel=VersionPanel(sections,store,restart,report_progress)
+    sections.add(panel,text="Aktualizacje")
     help_tab=None
     def show_help():
         nonlocal help_tab
         if help_tab is None:
             def close_help():
                 nonlocal help_tab
-                tabs.forget(help_tab)
+                sections.forget(help_tab)
                 help_tab.destroy()
                 help_tab=None
-                tabs.select(panel)
-            help_tab=HelpPage(tabs,os.environ["TERMFORGE_VERSION"],settings,close_help)
-            tabs.add(help_tab,text="Instrukcja obsługi")
-        tabs.select(help_tab)
+                sections.select(panel)
+            help_tab=HelpPage(sections,os.environ["TERMFORGE_VERSION"],settings,close_help)
+            sections.add(help_tab,text="Instrukcja obsługi")
+        tabs.select(settings_page)
+        sections.select(help_tab)
     ttk.Button(panel,text="Instrukcja obsługi — opis funkcji",command=show_help).pack(anchor="w",pady=8)
     # Require the user to close active sessions before changing version.
     def guard_update(event=None):
@@ -247,8 +252,9 @@ def main():
     for b in panel.buttons[1:]:
         original=b.cget("command")
         b.configure(command=lambda cmd=original: guard_update() if active or editors else root.tk.call(cmd))
-    appearance=ttk.Frame(tabs,padding=18)
-    tabs.add(appearance,text="Wygląd i skróty")
+    appearance=ttk.Frame(sections,padding=18)
+    sections.insert(0,appearance,text="Wygląd i skróty")
+    sections.select(appearance)
     ttk.Label(appearance,text="Ustawienia nowych sesji").pack(anchor="w")
     ttk.Label(appearance,text="Motyw programu").pack(anchor="w")
     theme=tk.StringVar(value=settings.get("theme","Systemowy"))
