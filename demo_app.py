@@ -274,6 +274,26 @@ def main():
         for term in active:term.refresh_commands()
     commands_page=CommandSettings(sections,settings,save_commands)
     sections.add(commands_page,text="Przyciski poleceń")
+    diagnostics=ttk.Frame(sections,padding=18)
+    sections.add(diagnostics,text="Diagnostyka")
+    diag_enabled=tk.BooleanVar(value=settings.get("paste_diagnostics",False))
+    def toggle_diagnostics():
+        updated=dict(settings,paste_diagnostics=diag_enabled.get())
+        atomic_json(settings_path,updated)
+        settings.update(updated)
+        if not diag_enabled.get():
+            for term in active:term.trace.active=None
+    ttk.Checkbutton(diagnostics,text="Mierz czas wklejania",variable=diag_enabled,command=toggle_diagnostics).pack(anchor="w")
+    ttk.Label(diagnostics,text="Wklej tekst w terminalu i odczekaj, aż pojawi się odpowiedź. Log nie zawiera treści poleceń ani odpowiedzi.",wraplength=620).pack(anchor="w",pady=8)
+    log_path=data/"paste-diagnostics.jsonl"
+    def copy_diagnostics():
+        try:
+            content=log_path.read_text(encoding="utf-8") if log_path.exists() else "Brak zakończonych pomiarów."
+            root.clipboard_clear();root.clipboard_append(content)
+            messagebox.showinfo("Diagnostyka","Skopiowano wyniki.")
+        except OSError as e:messagebox.showerror("Diagnostyka",str(e))
+    ttk.Button(diagnostics,text="Kopiuj wyniki",command=copy_diagnostics).pack(anchor="w")
+    ttk.Label(diagnostics,text=str(log_path),wraplength=620).pack(anchor="w",pady=8)
     sections.select(appearance)
     ttk.Label(appearance,text="Ustawienia nowych sesji").pack(anchor="w")
     ttk.Label(appearance,text="Motyw programu").pack(anchor="w")
