@@ -12,6 +12,7 @@ from shortcuts.ctrl_f import MODULE as CTRL_F
 from remote_editor import nano_path
 from terminal_selection import spans, copy_selection
 from terminal_colors import fallback
+from file_context import directory, filename_at, resolve
 
 class Terminal(ttk.Frame):
     def __init__(self,parent,data,row,password,open_editor,settings):
@@ -27,6 +28,7 @@ class Terminal(ttk.Frame):
         self.selecting=False
         self.pending_render=False
         self.selection=[]
+        self.cwd=None
         self.registry=build_registry(tuple(x for x in settings.get("disabled",[]) if x in ("ctrl_c","ctrl_v")))
         for m in (CTRL_A,CTRL_F):
             self.registry.register(m)
@@ -52,6 +54,7 @@ class Terminal(ttk.Frame):
         self.text.bind("<Button-1>",self.selection_start)
         self.text.bind("<B1-Motion>",self.selection_drag)
         self.text.bind("<ButtonRelease-1>",self.selection_end)
+        self.text.bind("<Button-3>",self.context_menu)
         self.conn=Connection(data,self.ask_host)
         self.conn.connect(row["host"],int(row["port"]),row["user"],password,100,30)
         self.after(40,self.poll)
@@ -77,6 +80,7 @@ class Terminal(ttk.Frame):
                 self.rx+=len(value)
                 self.note_activity("Odbieranie danych")
                 self.stream.feed(self.decoder.decode(value))
+                self.cwd=directory(self.screen.display) or self.cwd
                 dirty=True
             elif kind=="activity":
                 self.activity.set(value)
@@ -231,6 +235,30 @@ class Terminal(ttk.Frame):
             if p:
                 self.set_selection(p,self.text.index(f"{p}+{len(value)}c"))
                 self.text.see(p)
+    def context_menu(self,event):
+        self.text.focus_set()
+        index=self.text.index(f"@{event.x},{event.y}")
+        row,column=map(int,index.split("."))
+        line=self.text.get(f"{row}.0",f"{row}.end")
+        name=filename_at(line,column)
+        menu=tk.Menu(self,tearoff=False)
+        menu.add_command(label="Kopiuj",command=lambda:self.copy_to_clipboard(self.selected_text() or name or ""),state="normal" if self.selection or name else "disabled")
+        menu.add_command(label="Wklej",command=lambda:self.paste_text(self.clipboard_text() or ""),state="normal" if self.connected else "disabled")
+        menu.add_command(label="Edytuj",command=lambda:self.edit_name(name),state="normal" if name and self.connected else "disabled")
+        try:menu.tk_popup(event.x_root,event.y_root)
+        finally:menu.grab_release()
+        return "break"
+    def edit_name(self,name):
+        try:
+            sftp=self.conn.client.open_sftp()
+            try:
+                path=resolve(name,self.cwd,sftp.normalize("."))
+                if not path:raise ValueError("Nie można ustalić bieżącego katalogu z promptu.")
+                import stat
+                if not stat.S_ISREG(sftp.stat(path).st_mode):raise ValueError("To nie jest zwykły plik.")
+            finally:sftp.close()
+            self.open_editor(self,path)
+        except Exception as e:messagebox.showerror("Edytuj",str(e),parent=self)
     def edit(self):
         if self.connected:
             p=simpledialog.askstring("Edytor","Ścieżka bezwzględna lub nano /ścieżka:",parent=self)
