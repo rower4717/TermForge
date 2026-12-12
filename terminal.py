@@ -10,6 +10,7 @@ from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
 from shortcuts.ctrl_f import MODULE as CTRL_F
 from remote_editor import nano_path
+from terminal_selection import spans, copy_selection
 
 class Terminal(ttk.Frame):
     def __init__(self,parent,data,row,password,open_editor,settings):
@@ -24,6 +25,7 @@ class Terminal(ttk.Frame):
         self.settings=settings
         self.selecting=False
         self.pending_render=False
+        self.selection=[]
         self.registry=build_registry(tuple(x for x in settings.get("disabled",[]) if x in ("ctrl_c","ctrl_v")))
         for m in (CTRL_A,CTRL_F):
             self.registry.register(m)
@@ -33,7 +35,7 @@ class Terminal(ttk.Frame):
         self.status=tk.StringVar(value="Łączenie…")
         ttk.Label(bar,textvariable=self.status).pack(side="left")
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
-        self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#2878d0",selectforeground="#ffffff",inactiveselectbackground="#2878d0")
+        self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
         self.text.pack(fill="both",expand=True)
         self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
         self.text.bind("<KeyPress>",self.key)
@@ -116,9 +118,20 @@ class Terminal(ttk.Frame):
             try:self.conn.resize(cols,rows)
             except Exception:pass
             self.render()
+    def clear_selection(self):
+        self.selection=[]
+        self.text.tag_remove("sel","1.0","end")
+    def set_selection(self,first,last):
+        lengths=[len(line.rstrip()) for line in self.text.get("1.0","end-1c").split("\n")]
+        point=lambda p:tuple(map(int,p.split(".")))
+        self.clear_selection()
+        self.selection=spans(lengths,point(first),point(last))
+        for row,start,end in self.selection:
+            self.text.tag_add("sel",f"{row}.{start}",f"{row}.{end}")
+        self.text.tag_raise("sel")
     def selection_start(self,e):
         self.text.focus_set()
-        self.text.tag_remove("sel","1.0","end")
+        self.clear_selection()
         self.selecting=False
         if self.pending_render:self.render()
         self.anchor=self.text.index(f"@{e.x},{e.y}")
@@ -127,17 +140,14 @@ class Terminal(ttk.Frame):
     def selection_drag(self,e):
         if not self.selecting:return "break"
         p=self.text.index(f"@{e.x},{e.y}")
-        self.text.tag_remove("sel","1.0","end")
-        first,last=(self.anchor,p) if self.text.compare(self.anchor,"<=",p) else (p,self.anchor)
-        self.text.tag_add("sel",first,last)
-        self.text.tag_raise("sel")
+        self.set_selection(self.anchor,p)
         return "break"
     def selection_end(self,e):
         self.selecting=False
         if not self.text.tag_ranges("sel") and self.pending_render:self.render()
         return "break"
     def wheel(self,e):
-        self.text.tag_remove("sel","1.0","end")
+        self.clear_selection()
         if e.delta>0:self.screen.prev_page()
         else:self.screen.next_page()
         self.render()
@@ -154,7 +164,7 @@ class Terminal(ttk.Frame):
         keys={"Return":"\r","BackSpace":"\x7f","Tab":"\t","Escape":"\x1b","Up":"\x1b[A","Down":"\x1b[B","Right":"\x1b[C","Left":"\x1b[D","Home":"\x1b[H","End":"\x1b[F","Delete":"\x1b[3~","Prior":"\x1b[5~","Next":"\x1b[6~","F1":"\x1bOP","F2":"\x1bOQ","F3":"\x1bOR","F4":"\x1bOS"}
         value=keys.get(e.keysym,e.char)
         if value:
-            self.text.tag_remove("sel","1.0","end")
+            self.clear_selection()
             self.send(value)
             if self.pending_render:self.render()
         return "break"
@@ -162,8 +172,7 @@ class Terminal(ttk.Frame):
         try:self.conn.send(text.encode("utf-8"))
         except Exception as e:self.status.set(str(e))
     def selected_text(self):
-        try:return self.text.get("sel.first","sel.last")
-        except tk.TclError:return None
+        return copy_selection(self.selection,lambda row,start,end:self.text.get(f"{row}.{start}",f"{row}.{end}"))
     def copy_to_clipboard(self,text):
         self.clipboard_clear()
         self.clipboard_append(text)
@@ -173,17 +182,16 @@ class Terminal(ttk.Frame):
     def send_interrupt(self):self.send("\x03")
     def paste_text(self,text):
         if not self.connected:return
-        self.text.tag_remove("sel","1.0","end")
+        self.clear_selection()
         self.send(text)
         if self.pending_render:self.render()
-    def select_all(self):self.text.tag_add("sel","1.0","end-1c")
+    def select_all(self):self.set_selection("1.0",self.text.index("end-1c"))
     def find_text(self):
         value=simpledialog.askstring("Znajdź","Tekst:",parent=self)
         if value:
             p=self.text.search(value,"1.0","end")
             if p:
-                self.text.tag_remove("sel","1.0","end")
-                self.text.tag_add("sel",p,f"{p}+{len(value)}c")
+                self.set_selection(p,self.text.index(f"{p}+{len(value)}c"))
                 self.text.see(p)
     def edit(self):
         if self.connected:
