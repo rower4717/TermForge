@@ -5,7 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog,font
 import pyte
-from ssh_connection import Connection
+from ssh_worker import RemoteConnection
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
 from shortcuts.ctrl_f import MODULE as CTRL_F
@@ -13,19 +13,11 @@ from remote_editor import nano_path
 from terminal_selection import spans, copy_selection
 from terminal_colors import fallback
 from file_context import directory, filename_at, resolve
-from reconnect import delay, should_retry
 
 class Terminal(ttk.Frame):
-    def __init__(self,parent,data,row,password,open_editor,settings):
+    def __init__(self,parent,data,row,password,open_editor,settings,existing=None):
         super().__init__(parent)
         self.row,self.open_editor=row,open_editor
-        self.data=data
-        self.password=password
-        self.ever_connected=False
-        self.fatal=False
-        self.clean_exit=False
-        self.retry_job=None
-        self.retry_attempt=0
         self.screen=pyte.HistoryScreen(100,30,history=2000)
         self.stream=pyte.Stream(self.screen)
         self.decoder=codecs.getincrementaldecoder("utf-8")("replace")
@@ -63,30 +55,17 @@ class Terminal(ttk.Frame):
         self.text.bind("<B1-Motion>",self.selection_drag)
         self.text.bind("<ButtonRelease-1>",self.selection_end)
         self.text.bind("<Button-3>",self.context_menu)
-        self.auto_reconnect=tk.BooleanVar(value=settings.get("auto_reconnect",True))
+        self.conn=existing or RemoteConnection.launch(data,row,password,settings.get("auto_reconnect",True))
+        self.auto_reconnect=tk.BooleanVar(value=self.conn.info.get("auto",False))
         ttk.Checkbutton(bar,text="Autołączenie",variable=self.auto_reconnect,command=self.toggle_reconnect).pack(side="right")
-        self.start_connection()
+        self.replaying=existing is not None
+        self.conn.start_poll(self.ask_host)
         self.after(40,self.poll)
-    def start_connection(self):
-        self.retry_job=None
-        if not self.alive:return
-        self.fatal=False
-        self.clean_exit=False
-        self.conn=Connection(self.data,self.ask_host)
-        self.conn.connect(self.row["host"],int(self.row["port"]),self.row["user"],self.password,self.screen.columns,self.screen.lines)
     def toggle_reconnect(self):
-        if not self.auto_reconnect.get() and self.retry_job is not None:
-            self.after_cancel(self.retry_job)
-            self.retry_job=None
-            self.activity.set("Autołączenie wyłączone")
-        elif not self.connected and self.retry_job is None and self.ever_connected and not self.fatal and not self.clean_exit and self.conn.closed.is_set():
-            self.schedule_retry()
-    def schedule_retry(self):
-        if self.retry_job is not None or not should_retry(self.auto_reconnect.get(),self.alive,self.ever_connected,self.fatal,self.clean_exit):return
-        seconds=delay(self.retry_attempt)
-        self.retry_attempt+=1
-        self.activity.set(f"Ponowne połączenie za {seconds} s (próba {self.retry_attempt})")
-        self.retry_job=self.after(seconds*1000,self.start_connection)
+        try:self.conn.rpc("auto",self.auto_reconnect.get())
+        except Exception as e:
+            self.auto_reconnect.set(False)
+            messagebox.showerror("Autołączenie",str(e),parent=self)
     def ask_host(self,host,kind,fingerprint):
         answer=threading.Event()
         result=[]
@@ -113,29 +92,27 @@ class Terminal(ttk.Frame):
                 dirty=True
             elif kind=="activity":
                 self.activity.set(value)
+            elif kind=="resize":
+                cols,rows=value
+                self.screen.resize(lines=rows,columns=cols)
+                dirty=True
             elif kind=="connected":
                 self.connected=True
-                self.ever_connected=True
-                self.retry_attempt=0
                 self.cwd=None
                 self.decoder.reset()
                 self.note_activity("Połączono")
                 self.status.set("Połączono: "+self.row["host"])
-                self.resize()
+                if not self.replaying:self.resize()
                 self.text.focus_set()
-            elif kind=="clean_exit":
-                self.clean_exit=True
             elif kind in ("error","fatal"):
-                self.fatal=kind=="fatal"
                 self.status.set(value)
                 self.activity.set("Błąd połączenia: "+value)
             elif kind=="closed":
                 self.connected=False
                 self.activity.set("Rozłączono")
                 self.status.set("Rozłączono — "+self.status.get())
-                self.conn.closed.set()
-                self.schedule_retry()
         if dirty:self.render()
+        if self.replaying and self.conn.events.empty():self.replaying=False
         self.after(40,self.poll)
     def render(self):
         if self.selecting or self.selection:
@@ -171,7 +148,7 @@ class Terminal(ttk.Frame):
         self.text.tag_raise("tf_selection")
         self.text.configure(state="disabled")
     def resize(self,event=None):
-        if not self.alive:return
+        if not self.alive or getattr(self,"replaying",False):return
         f=font.Font(font=self.text.cget("font"))
         cols=max(20,self.text.winfo_width()//max(1,f.measure("M"))-1)
         rows=max(5,self.text.winfo_height()//max(1,f.metrics("linespace"))-1)
@@ -304,10 +281,9 @@ class Terminal(ttk.Frame):
                 p=nano_path(p) or p
                 if p.startswith("/"):self.open_editor(self,p)
                 else:messagebox.showerror("Edytor","Podaj ścieżkę bezwzględną.",parent=self)
+    def detach(self):
+        self.alive=False
+        self.conn.detach()
     def close(self):
         self.alive=False
-        self.password=""
-        if self.retry_job is not None:
-            self.after_cancel(self.retry_job)
-            self.retry_job=None
         self.conn.close()

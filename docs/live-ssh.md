@@ -1,0 +1,1 @@
+Version 0.17.1 merges 0.16.1 and reconnect policy. Existing 0.16.1 workers remain connected but cannot gain new worker logic in-place; reopen them once to enable reconnect. New workers retry after 5–30 seconds; credentials remain in memory. Live Windows handoff and server reboot not verified.
