@@ -38,6 +38,9 @@ class Terminal(ttk.Frame):
         self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
         self.text.pack(fill="both",expand=True)
         self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
+        self.text.tag_configure("tf_selection",background="#39566e",foreground="#ffffff")
+        # Terminal owns its mouse and keyboard events; no native Text selection.
+        self.text.bindtags(tuple(tag for tag in self.text.bindtags() if tag != "Text"))
         self.text.bind("<KeyPress>",self.key)
         self.text.bind("<Configure>",self.resize)
         self.text.bind("<MouseWheel>",self.wheel)
@@ -80,7 +83,7 @@ class Terminal(ttk.Frame):
         if dirty:self.render()
         self.after(40,self.poll)
     def render(self):
-        if self.selecting or self.text.tag_ranges("sel"):
+        if self.selecting or self.selection:
             self.pending_render=True
             return
         self.pending_render=False
@@ -106,7 +109,7 @@ class Terminal(ttk.Frame):
             pos=f"{cur.y+1}.{cur.x}"
             self.text.tag_add("cursor",pos,pos+"+1c")
             self.text.tag_raise("cursor")
-        self.text.tag_raise("sel")
+        self.text.tag_raise("tf_selection")
         self.text.configure(state="disabled")
     def resize(self,event=None):
         if not self.alive:return
@@ -120,6 +123,7 @@ class Terminal(ttk.Frame):
             self.render()
     def clear_selection(self):
         self.selection=[]
+        self.text.tag_remove("tf_selection","1.0","end")
         self.text.tag_remove("sel","1.0","end")
     def set_selection(self,first,last):
         lengths=[len(line.rstrip()) for line in self.text.get("1.0","end-1c").split("\n")]
@@ -127,8 +131,8 @@ class Terminal(ttk.Frame):
         self.clear_selection()
         self.selection=spans(lengths,point(first),point(last))
         for row,start,end in self.selection:
-            self.text.tag_add("sel",f"{row}.{start}",f"{row}.{end}")
-        self.text.tag_raise("sel")
+            self.text.tag_add("tf_selection",f"{row}.{start}",f"{row}.{end}")
+        self.text.tag_raise("tf_selection")
     def selection_start(self,e):
         self.text.focus_set()
         self.clear_selection()
@@ -144,7 +148,7 @@ class Terminal(ttk.Frame):
         return "break"
     def selection_end(self,e):
         self.selecting=False
-        if not self.text.tag_ranges("sel") and self.pending_render:self.render()
+        if not self.selection and self.pending_render:self.render()
         return "break"
     def wheel(self,e):
         self.clear_selection()
@@ -153,6 +157,10 @@ class Terminal(ttk.Frame):
         self.render()
         return "break"
     def key(self,e):
+        if e.keysym=="Escape" and self.selection:
+            self.clear_selection()
+            if self.pending_render:self.render()
+            return "break"
         ctrl=bool(e.state&4)
         if ctrl:
             try:

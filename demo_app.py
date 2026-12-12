@@ -34,6 +34,24 @@ def self_test():
         assert screen.display[0].startswith("test")
         assert nano_path("nano /etc/test")=="/etc/test"
         assert build_registry()
+        from terminal import Terminal
+        from types import SimpleNamespace
+        probe=Terminal.__new__(Terminal)
+        probe.text=tk.Text(root,exportselection=False)
+        probe.text.insert("1.0","abc     \\nxyz     \\n        ".replace("\\n","\n"))
+        probe.text.configure(state="disabled")
+        probe.selection=[]
+        probe.selecting=False
+        probe.pending_render=False
+        probe.select_all()
+        assert probe.selected_text()=="abc\nxyz"
+        assert len(probe.text.tag_ranges("tf_selection"))==4
+        probe.clear_selection()
+        assert not probe.text.tag_ranges("tf_selection") and probe.selected_text() is None
+        probe.select_all()
+        probe.key(SimpleNamespace(keysym="Escape",state=0))
+        assert not probe.text.tag_ranges("tf_selection")
+        probe.text.destroy()
         apply_theme(root,"Ciemny")
         book=CloseNotebook(root)
         tab=ttk.Frame(book)
