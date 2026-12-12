@@ -33,20 +33,23 @@ jobs:
           New-Item -ItemType Directory -Force release, payload | Out-Null
           Compress-Archive -Path dist/TermForge.exe, README.md -DestinationPath release/TermForge-windows-x64.zip
           Copy-Item dist/TermForge-App.exe payload/
-          '{"version":"0.12.0","entry":"TermForge-App.exe","protocol":1}' | Set-Content -Encoding utf8NoBOM payload/manifest.json
-          $zip = "release/TermForge-App-0.12.0-windows-x64.zip"
+          '{"version":"0.13.0","entry":"TermForge-App.exe","protocol":1}' | Set-Content -Encoding utf8NoBOM payload/manifest.json
+          $zip = "release/TermForge-App-0.13.0-windows-x64.zip"
           Compress-Archive -Path payload/* -DestinationPath $zip
           (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii "$zip.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: TermForge-Windows
           path: release/*
-      - name: Publish initial release (never overwrite)
+      - name: Publish release (never overwrite)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release view v0.12.0 *> $null
+          gh release view v0.13.0 *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host "Release already exists"; exit 0 }
-          gh release create v0.12.0 --target ${{ github.sha }} --title "TermForge — rama 1.2.0, płótno 0.12.0" --notes "Instrukcja obsługi po polsku, dostępna w ustawieniach." release/TermForge-windows-x64.zip release/TermForge-App-0.12.0-windows-x64.zip release/TermForge-App-0.12.0-windows-x64.zip.sha256
+          git tag v0.13.0 ${{ github.sha }}
+          git push origin refs/tags/v0.13.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release create v0.13.0 --verify-tag --target ${{ github.sha }} --title "TermForge — rama 1.2.0, płótno 0.13.0" --notes "Naprawa testu kolorów; wszystkie zmiany od 0.8.0." release/TermForge-windows-x64.zip release/TermForge-App-0.13.0-windows-x64.zip release/TermForge-App-0.13.0-windows-x64.zip.sha256
           exit $LASTEXITCODE

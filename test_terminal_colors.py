@@ -5,7 +5,7 @@ class ColorTests(unittest.TestCase):
         p="root@dietpi-radio-v2:~/icecast_dashboard_v2# "
         self.assertEqual(roles(p+"hostname"),(len(p),"command"))
     def test_user(self):
-        self.assertEqual(roles("user@host:~$ ls"),(12,"command"))
+        self.assertEqual(roles("user@host:~$ ls"),(len("user@host:~$ "),"command"))
     def test_output(self):
         self.assertEqual(roles("capacity:12"),(0,"output"))
     def test_continuation(self):
