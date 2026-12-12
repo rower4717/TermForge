@@ -11,6 +11,7 @@ from shortcuts.ctrl_a import MODULE as CTRL_A
 from shortcuts.ctrl_f import MODULE as CTRL_F
 from remote_editor import nano_path
 from terminal_selection import spans, copy_selection
+from terminal_colors import fallback
 
 class Terminal(ttk.Frame):
     def __init__(self,parent,data,row,password,open_editor,settings):
@@ -94,9 +95,13 @@ class Terminal(ttk.Frame):
             return colors.get(c,("#"+c if len(c)==6 and all(x in "0123456789abcdefABCDEF" for x in c) else default))
         for y in range(self.screen.lines):
             line=self.screen.buffer[y]
+            visible="".join(line[x].data or " " for x in range(self.screen.columns))
+            end,prompt_fg,body_fg=fallback(visible,self.settings)
+            offset=0
             for x in range(self.screen.columns):
                 ch=line[x]
-                fg=color(ch.fg,self.text.cget("foreground"))
+                fg=color(ch.fg,prompt_fg if offset<end else body_fg)
+                offset+=len(ch.data or " ")
                 bg=color(ch.bg,self.text.cget("background"))
                 if ch.reverse:fg,bg=bg,fg
                 tag="c"+fg+bg

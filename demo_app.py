@@ -221,10 +221,12 @@ def main():
     size=tk.IntVar(value=settings.get("font_size",12))
     ttk.Spinbox(appearance,from_=8,to=32,textvariable=size,width=8).pack(anchor="w")
     def color(key):
-        value=colorchooser.askcolor(settings.get(key,"#101010"),parent=root)[1]
+        defaults={"background":"#101010","prompt_color":"#75d780","command_color":"#ffffff","output_color":settings.get("foreground","#a9d2fa")}
+        value=colorchooser.askcolor(settings.get(key,defaults.get(key,"#ffffff")),parent=root)[1]
         if value:settings[key]=value
     ttk.Button(appearance,text="Kolor tła",command=lambda:color("background")).pack(anchor="w")
-    ttk.Button(appearance,text="Kolor tekstu",command=lambda:color("foreground")).pack(anchor="w")
+    for label,key in (("Kolor promptu","prompt_color"),("Kolor polecenia","command_color"),("Kolor wyniku","output_color")):
+        ttk.Button(appearance,text=label,command=lambda k=key:color(k)).pack(anchor="w")
     switches={}
     for k in ("ctrl_c","ctrl_v","ctrl_a","ctrl_f"):
         switches[k]=tk.BooleanVar(value=k not in settings.get("disabled",[]))
@@ -238,6 +240,9 @@ def main():
             apply_theme(root,theme.get())
             settings["disabled"]=[k for k,v in switches.items() if not v.get()]
             atomic_json(settings_path,settings)
+            for term in active:
+                term.text.configure(background=settings.get("background","#101010"))
+                term.render()
         except Exception as e:messagebox.showerror("Ustawienia",str(e))
     ttk.Button(appearance,text="Zapisz ustawienia",command=save_settings).pack(anchor="w")
     def close():
