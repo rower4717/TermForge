@@ -9,7 +9,9 @@ from tkinter import messagebox
 from frame_core import Store, latest_release, atomic_json
 from recovery import Recovery
 
-FRAME_VERSION = "1.1.0"
+from auto_update import auto_update, record_notice
+
+FRAME_VERSION = "1.2.0"
 
 def main():
     if sys.platform == "win32":
@@ -26,6 +28,14 @@ def main():
     if sys.platform == "win32":
         ctypes.windll.kernel32.SetDllDirectoryW(None)
     error = None
+    try:
+        record_notice(store, auto_update(store))
+    except Exception as exc:
+        # Update errors cannot prevent normal startup.
+        try:
+            record_notice(store, str(exc))
+        except OSError:
+            pass
     while True:
         try:
             if error is not None or not store.valid(store.state()["active"]):

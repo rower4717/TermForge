@@ -4,6 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 from frame_core import latest_release, version_key
+from auto_update import smoke_test
 
 class VersionPanel(ttk.Frame):
     def __init__(self, parent, store, restart):
@@ -74,7 +75,11 @@ class VersionPanel(ttk.Frame):
         self.work(latest_release, done)
     def install(self):
         if self.release and messagebox.askyesno("TermForge", "Pobrać aktualizację i ponownie uruchomić program?"):
-            self.work(lambda: self.store.install_remote(self.release), self.activate)
+            def job():
+                version = self.store.install_remote(self.release)
+                smoke_test(self.store, version)
+                return version
+            self.work(job, self.activate)
     def activate(self, version):
         self.store.activate(version)
         self.restart()
