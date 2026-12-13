@@ -63,7 +63,7 @@ class Terminal(ttk.Frame):
         ttk.Button(bar,text="A+",width=3,command=lambda:self.change_font(1)).pack(side="right")
         ttk.Label(bar,textvariable=self.font_label,width=3,anchor="center").pack(side="right")
         ttk.Button(bar,text="A−",width=3,command=lambda:self.change_font(-1)).pack(side="right")
-        self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",self.font_size),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
+        self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Courier New",self.font_size),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
         self.text.pack(fill="both",expand=True)
         self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
         self.text.tag_configure("tf_selection",background="#39566e",foreground="#ffffff")
@@ -92,7 +92,7 @@ class Terminal(ttk.Frame):
     def apply_font(self,size):
         self.font_size=size
         self.font_label.set(str(size))
-        self.text.configure(font=("Consolas",size))
+        self.text.configure(font=("Courier New",size))
         self.resize()
         self.render()
     def change_font(self,delta):
