@@ -11,7 +11,7 @@ def dark_mode(mode):
     except OSError:return False
 
 def apply_titlebar(root,dark):
-    """Use native Windows caption colors without replacing window chrome."""
+    """Apply DWM attributes to Tk's actual decorated wrapper HWND."""
     import sys
     if sys.platform!="win32":return
     try:
@@ -20,22 +20,49 @@ def apply_titlebar(root,dark):
         user32=ctypes.windll.user32
         user32.GetAncestor.argtypes=[wintypes.HWND,wintypes.UINT]
         user32.GetAncestor.restype=wintypes.HWND
-        hwnd=user32.GetAncestor(root.winfo_id(),2)
+        user32.GetParent.argtypes=[wintypes.HWND]
+        user32.GetParent.restype=wintypes.HWND
+        inner=root.winfo_id()
+        wrapper=int(str(root.tk.call("wm","frame",root._w)),0)
+        hwnd=user32.GetAncestor(wrapper or inner,2) or user32.GetParent(inner) or wrapper
         if not hwnd:return
         set_attr=ctypes.windll.dwmapi.DwmSetWindowAttribute
         set_attr.argtypes=[wintypes.HWND,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD]
         set_attr.restype=ctypes.c_long
-        value=ctypes.c_int(int(dark))
-        if set_attr(hwnd,20,ctypes.byref(value),ctypes.sizeof(value))!=0:
-            set_attr(hwnd,19,ctypes.byref(value),ctypes.sizeof(value))
-        # Windows 11 supports explicit caption and text colors.
-        caption=ctypes.c_uint32(0x00242120 if dark else 0xffffffff)
-        text=ctypes.c_uint32(0x00eeeeee if dark else 0xffffffff)
-        set_attr(hwnd,35,ctypes.byref(caption),ctypes.sizeof(caption))
-        set_attr(hwnd,36,ctypes.byref(text),ctypes.sizeof(text))
+        def put(attr,value):
+            v=ctypes.c_uint32(value)
+            return set_attr(hwnd,attr,ctypes.byref(v),ctypes.sizeof(v))
+        result=put(20,int(dark))
+        if result!=0:result=put(19,int(dark))
+        caption=put(35,0x00242120 if dark else 0xffffffff)
+        text=put(36,0x00eeeeee if dark else 0xffffffff)
+        put(34,0x00242120 if dark else 0xffffffff)
+        # Recalculate non-client area, without moving, resizing or activating.
+        user32.SetWindowPos.argtypes=[wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.UINT]
+        user32.SetWindowPos.restype=wintypes.BOOL
+        user32.SetWindowPos(hwnd,None,0,0,0,0,0x0237)
         user32.RedrawWindow.argtypes=[wintypes.HWND,ctypes.c_void_p,ctypes.c_void_p,wintypes.UINT]
-        user32.RedrawWindow(hwnd,None,None,0x0401)
-    except (OSError,AttributeError,tk.TclError):pass
+        user32.RedrawWindow(hwnd,None,None,0x0501)
+        root._titlebar_result=(result,caption,text)
+    except (OSError,AttributeError,tk.TclError,ValueError,TypeError):
+        return
+
+def schedule_titlebar(root,dark):
+    root._titlebar_dark=dark
+    def refresh():
+        if root.winfo_exists() and root.winfo_ismapped():
+            apply_titlebar(root,root._titlebar_dark)
+    if not getattr(root,"_titlebar_bound",False):
+        def mapped(event):
+            if event.widget is root:
+                root.after_idle(refresh)
+                root.after(250,refresh)
+        root.bind("<Map>",mapped,add="+")
+        root._titlebar_bound=True
+    refresh()
+    root.after_idle(refresh)
+    root.after(250,refresh)
+    root.after(1000,refresh)
 
 def apply_theme(root,mode):
     dark=dark_mode(mode)
@@ -60,8 +87,7 @@ def apply_theme(root,mode):
         if isinstance(w,tk.Listbox):w.configure(background=field,foreground=fg)
         for child in w.winfo_children():walk(child)
     walk(root)
-    apply_titlebar(root,dark)
-    root.after_idle(lambda:apply_titlebar(root,dark) if root.winfo_exists() else None)
+    schedule_titlebar(root,dark)
 
 class CloseNotebook(ttk.Frame):
     """Notebook with individually colored full tab headers and scrollable strip."""
