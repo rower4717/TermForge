@@ -120,7 +120,7 @@ class FileManager(ttk.Frame):
             if not self.hidden.get() and name.startswith("."):continue
             mode=row["mode"];directory=stat.S_ISDIR(mode)
             date=datetime.fromtimestamp(row["mtime"]).strftime("%Y-%m-%d %H:%M") if row["mtime"] else ""
-            tree.insert("","end",iid="f:"+name,values=(("📁 " if directory else "")+name,"" if directory else row["size"],date,stat.filemode(mode)))
+            tree.insert("","end",iid="f:"+name,tags=("directory",) if directory else (),values=(("📁 " if directory else "")+name,"" if directory else row["size"],date,stat.filemode(mode)))
     def sort_by(self,side,col):
         old,reverse=self.sort.get(side,("name",False));self.sort[side]=(col,not reverse if old==col else False);self.draw(side)
     def selected(self,side):

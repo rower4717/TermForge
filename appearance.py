@@ -19,6 +19,10 @@ def apply_theme(root,mode):
     for name in ("TButton","TNotebook.Tab","TCombobox","TSpinbox","TEntry"):
         style.configure(name,background=button,foreground=fg,fieldbackground=field)
         style.map(name,background=[("active",button),("selected",field)],foreground=[("disabled","#888888"),("!disabled",fg)],fieldbackground=[("readonly",field)])
+    style.configure("Treeview",background=field,fieldbackground=field,foreground=fg)
+    style.map("Treeview",background=[("selected","#365e80")],foreground=[("selected","#ffffff")])
+    style.configure("Treeview.Heading",background=button,foreground=fg)
+    style.map("Treeview.Heading",background=[("active",button)],foreground=[("!disabled",fg)])
     style.configure("TNotebook",background=bg)
     style.configure("TCheckbutton",background=bg,foreground=fg)
     root.configure(background=bg)
