@@ -12,6 +12,7 @@ from version_panel import VersionPanel
 from sessions import Sessions
 from appearance import apply_theme, CloseNotebook
 from session_colors import host_color
+from terminal_font import font_size
 from help_page import HelpPage
 from terminal import Terminal
 from ssh_worker import discover,worker_main
@@ -331,6 +332,7 @@ def main():
     auto_reconnect=tk.BooleanVar(value=settings.get("auto_reconnect",True))
     ttk.Checkbutton(appearance,text="Automatycznie połącz ponownie po utracie SSH",variable=auto_reconnect).pack(anchor="w")
     size=tk.IntVar(value=settings.get("font_size",12))
+    ttk.Label(appearance,text="Domyślny rozmiar czcionki terminala (bez indywidualnego ustawienia IP)").pack(anchor="w")
     ttk.Spinbox(appearance,from_=8,to=32,textvariable=size,width=8).pack(anchor="w")
     def color(key):
         defaults={"background":"#101010","prompt_color":"#75d780","command_color":"#ffffff","output_color":settings.get("foreground","#a9d2fa")}
@@ -355,7 +357,7 @@ def main():
             atomic_json(settings_path,settings)
             for term in active:
                 term.text.configure(background=settings.get("background","#101010"))
-                term.render()
+                term.apply_font(font_size(settings,term.font_key))
         except Exception as e:messagebox.showerror("Ustawienia",str(e))
     ttk.Button(appearance,text="Zapisz ustawienia",command=save_settings).pack(anchor="w")
     def close():

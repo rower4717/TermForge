@@ -35,8 +35,8 @@ jobs:
           Compress-Archive -Path dist/TermForge.exe, README.md -DestinationPath release/TermForge-windows-x64.zip
           Copy-Item dist/TermForge-App.exe payload/
           New-Item -ItemType File payload/live-ssh-v1 | Out-Null
-          '{"version":"0.17.12","entry":"TermForge-App.exe","protocol":1}' | Set-Content -Encoding utf8NoBOM payload/manifest.json
-          $zip = "release/TermForge-App-0.17.12-windows-x64.zip"
+          '{"version":"0.17.13","entry":"TermForge-App.exe","protocol":1}' | Set-Content -Encoding utf8NoBOM payload/manifest.json
+          $zip = "release/TermForge-App-0.17.13-windows-x64.zip"
           Compress-Archive -Path payload/* -DestinationPath $zip
           (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii "$zip.sha256"
       - uses: actions/upload-artifact@v4
@@ -48,10 +48,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release view v0.17.12 *> $null
+          gh release view v0.17.13 *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host "Release already exists"; exit 0 }
-          git tag v0.17.12 ${{ github.sha }}
-          git push origin refs/tags/v0.17.12
+          git tag v0.17.13 ${{ github.sha }}
+          git push origin refs/tags/v0.17.13
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release create v0.17.12 --latest --verify-tag --target ${{ github.sha }} --title "TermForge — rama 1.2.1, płótno 0.17.12" --notes "Kolorowa ramka terminala i pasek z nazwą oraz IP, zgodne z kolorem zakładki." release/TermForge-windows-x64.zip release/TermForge-App-0.17.12-windows-x64.zip release/TermForge-App-0.17.12-windows-x64.zip.sha256
+          gh release create v0.17.13 --latest --verify-tag --target ${{ github.sha }} --title "TermForge — rama 1.2.1, płótno 0.17.13" --notes "Regulacja czcionki A−/A+ i Ctrl+kółko, zapamiętywana według IP." release/TermForge-windows-x64.zip release/TermForge-App-0.17.13-windows-x64.zip release/TermForge-App-0.17.13-windows-x64.zip.sha256
           exit $LASTEXITCODE

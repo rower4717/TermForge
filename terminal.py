@@ -15,7 +15,9 @@ from shortcuts.ctrl_f import MODULE as CTRL_F
 from remote_editor import nano_path
 from terminal_selection import spans, copy_selection
 from terminal_colors import fallback
-from session_colors import contrast_text
+from session_colors import contrast_text,host_key
+from frame_core import atomic_json
+from terminal_font import font_size
 from file_context import directory, filename_at, resolve
 
 class Terminal(ttk.Frame):
@@ -29,6 +31,9 @@ class Terminal(ttk.Frame):
         self.alive=True
         self.connected=False
         self.settings=settings
+        self.data=data
+        self.font_key=host_key(row["host"])
+        self.font_size=font_size(settings,self.font_key)
         self.selecting=False
         self.pending_render=False
         self.selection=[]
@@ -54,7 +59,11 @@ class Terminal(ttk.Frame):
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
         self.terminal_border=tk.Frame(self,borderwidth=0,padx=5,pady=5)
         self.terminal_border.pack(fill="both",expand=True)
-        self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
+        self.font_label=tk.StringVar(value=str(self.font_size))
+        ttk.Button(bar,text="A+",width=3,command=lambda:self.change_font(1)).pack(side="right")
+        ttk.Label(bar,textvariable=self.font_label,width=3,anchor="center").pack(side="right")
+        ttk.Button(bar,text="A−",width=3,command=lambda:self.change_font(-1)).pack(side="right")
+        self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",self.font_size),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
         self.text.pack(fill="both",expand=True)
         self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
         self.text.tag_configure("tf_selection",background="#39566e",foreground="#ffffff")
@@ -63,6 +72,7 @@ class Terminal(ttk.Frame):
         self.text.bind("<KeyPress>",self.key)
         self.text.bind("<Configure>",self.resize)
         self.text.bind("<MouseWheel>",self.wheel)
+        self.text.bind("<Control-MouseWheel>",self.zoom_wheel)
         self.text.bind("<Button-1>",self.selection_start)
         self.text.bind("<B1-Motion>",self.selection_drag)
         self.text.bind("<ButtonRelease-1>",self.selection_end)
@@ -76,6 +86,30 @@ class Terminal(ttk.Frame):
         self.conn.start_poll(self.ask_host)
         self.log.emit("attach",replay=self.replaying)
         self.after(poll_delay(self.conn.events),self.poll)
+    def zoom_wheel(self,event):
+        self.change_font(1 if event.delta>0 else -1)
+        return "break"
+    def apply_font(self,size):
+        self.font_size=size
+        self.font_label.set(str(size))
+        self.text.configure(font=("Consolas",size))
+        self.resize()
+        self.render()
+    def change_font(self,delta):
+        size=max(8,min(32,self.font_size+delta))
+        if size==self.font_size:return
+        mapping=dict(self.settings.get("host_font_sizes",{}))
+        mapping[self.font_key]=size
+        updated=dict(self.settings,host_font_sizes=mapping)
+        try:atomic_json(self.data/"appearance.json",updated)
+        except OSError as e:
+            messagebox.showerror("Rozmiar czcionki",str(e),parent=self)
+            return
+        self.settings.update(updated)
+        for sibling in self.master.winfo_children():
+            if isinstance(sibling,Terminal) and sibling.font_key==self.font_key:
+                sibling.apply_font(size)
+        self.text.focus_set()
     def set_session_color(self,color):
         self.session_banner.configure(background=color,foreground=contrast_text(color))
         self.terminal_border.configure(background=color)
