@@ -11,6 +11,7 @@ from frame_core import Store,atomic_json
 from version_panel import VersionPanel
 from sessions import Sessions
 from appearance import apply_theme, CloseNotebook
+from session_colors import host_color,tab_marker
 from help_page import HelpPage
 from terminal import Terminal
 from ssh_worker import discover,worker_main
@@ -64,6 +65,9 @@ def self_test():
         tab=ttk.Frame(book)
         book.add(tab,text="test")
         book.closable(tab,lambda:None)
+        marker=tab_marker(book,host_color("127.0.0.1",{}))
+        book.tab(tab,image=marker,compound="left")
+        assert str(book.tab(tab,"image")[0])==str(marker)
         assert book.tab(tab,"text").endswith("×")
         apply_theme(root,"Jasny")
         book.destroy()
@@ -153,6 +157,20 @@ def main():
             reload()
     active=[]
     editors=[]
+    color_path=data/"session-colors.json"
+    try:
+        host_colors=json.loads(color_path.read_text(encoding="utf-8"))
+        if not isinstance(host_colors,dict):host_colors={}
+        host_colors={k:v for k,v in host_colors.items() if isinstance(v,str) and len(v)==7 and v.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in v[1:])}
+    except (OSError,ValueError):host_colors={}
+    def color_session(term,host):
+        before=dict(host_colors)
+        color=host_color(host,host_colors)
+        if before!=host_colors:
+            try:atomic_json(color_path,host_colors)
+            except OSError:pass
+        term.tab_marker=tab_marker(tabs,color)
+        tabs.tab(term,image=term.tab_marker,compound="left")
     def close_editor(editor):
         tabs.forget(editor)
         editors.remove(editor)
@@ -169,6 +187,7 @@ def main():
         term=Terminal(tabs,data,row,password,open_editor,settings,existing)
         active.append(term)
         tabs.add(term,text=row["name"] or row["host"])
+        color_session(term,row["host"])
         def disconnect():
             for ed in list(editors):
                 if ed.term is term:
