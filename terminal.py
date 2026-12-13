@@ -18,6 +18,7 @@ from terminal_colors import fallback
 from session_colors import contrast_text,host_key
 from frame_core import atomic_json
 from terminal_font import font_size
+from file_manager import FileManager
 from file_context import directory, filename_at, resolve
 
 class Terminal(ttk.Frame):
@@ -58,6 +59,8 @@ class Terminal(ttk.Frame):
         self.command_widgets=[]
         self.refresh_commands()
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
+        self.files_view=None
+        self.view_mode=tk.StringVar(value="terminal")
         self.terminal_border=tk.Frame(self,borderwidth=0,padx=5,pady=5)
         self.terminal_border.pack(fill="both",expand=True)
         self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Courier New",self.font_size),width=1,height=1,wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
@@ -77,12 +80,32 @@ class Terminal(ttk.Frame):
         self.conn=existing or RemoteConnection.launch(data,row,password,settings.get("auto_reconnect",True))
         self.auto_reconnect=tk.BooleanVar(value=self.conn.info.get("auto",False))
         ttk.Checkbutton(bar,text="Autołączenie",variable=self.auto_reconnect,command=self.toggle_reconnect).pack(side="right")
+        ttk.Radiobutton(bar,text="Pliki",variable=self.view_mode,value="files",command=self.switch_view).pack(side="right")
+        ttk.Radiobutton(bar,text="Terminal",variable=self.view_mode,value="terminal",command=self.switch_view).pack(side="right")
         self.log=Log(data,"gui",self.conn.descriptor.stem)
         self.last_poll=clock()
         self.replaying=existing is not None
         self.conn.start_poll(self.ask_host)
         self.log.emit("attach",replay=self.replaying)
         self.after(poll_delay(self.conn.events),self.poll)
+    def switch_view(self):
+        if self.view_mode.get()=="files":
+            if not self.connected:
+                self.view_mode.set("terminal");return
+            if self.files_view is None:
+                try:self.conn.rpc("file_manager_capability")
+                except Exception:
+                    self.view_mode.set("terminal")
+                    messagebox.showinfo("Pliki","Otwórz ponownie tę sesję SSH, aby uruchomić nowy silnik obsługujący menedżer plików.",parent=self);return
+                self.files_view=FileManager(self.terminal_border,self)
+            self.text.pack_forget()
+            self.files_view.pack(fill="both",expand=True)
+        else:
+            if self.files_view:self.files_view.pack_forget()
+            self.text.pack(fill="both",expand=True)
+            self.text.focus_set()
+    def files_busy(self):
+        return self.files_view is not None and self.files_view.busy
     def zoom_wheel(self,event):
         self.change_font(1 if event.delta>0 else -1)
         return "break"
@@ -393,8 +416,10 @@ class Terminal(ttk.Frame):
                 if p.startswith("/"):self.open_editor(self,p)
                 else:messagebox.showerror("Edytor","Podaj ścieżkę bezwzględną.",parent=self)
     def detach(self):
+        if self.files_view:self.files_view.dispose()
         self.alive=False
         self.conn.detach()
     def close(self):
+        if self.files_view:self.files_view.dispose()
         self.alive=False
         self.conn.close()

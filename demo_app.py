@@ -215,6 +215,8 @@ def main():
         tabs.add(term,text=row["name"] or row["host"])
         color_session(term,row["host"])
         def disconnect():
+            if term.files_busy():
+                messagebox.showinfo("Pliki","Poczekaj na zakończenie operacji plikowej.");return
             for ed in list(editors):
                 if ed.term is term:
                     ed.close()
@@ -239,6 +241,8 @@ def main():
     reload()
     result=0
     def can_exit():
+        if any(term.files_busy() for term in active):
+            messagebox.showinfo("Pliki","Poczekaj na zakończenie operacji plikowych.");return False
         if active and not messagebox.askyesno("TermForge","Zamknąć aktywne sesje SSH?"):return False
         for ed in editors:
             if not ed.can_close():return False
@@ -303,6 +307,8 @@ def main():
         sections.select(help_tab)
     ttk.Button(panel,text="Instrukcja obsługi — opis funkcji",command=show_help).pack(anchor="w",pady=8)
     def allow_update(version):
+        if any(term.files_busy() for term in active):
+            messagebox.showinfo("Pliki","Poczekaj na zakończenie operacji plikowych.");return False
         if editors:
             messagebox.showinfo("TermForge","Zamknij edytory plików przed zmianą interfejsu. Sesje SSH pozostaną otwarte.")
             return False

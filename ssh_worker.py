@@ -113,6 +113,7 @@ class Engine:
             return None
         if op=="close":
             self.stop.set();self.password="";self.response.set();self.conn.close();return None
+        if op=="file_manager_capability":return 1
         if op=="sftp_open":
             ident=uuid.uuid4().hex
             self.files[ident]=self.conn.client.open_sftp()
@@ -122,6 +123,20 @@ class Engine:
             f=self.files[ident]
             if method=="close":
                 f.close();del self.files[ident];return None
+            if method=="listdir":
+                return [{"name":a.filename,"mode":a.st_mode,"size":a.st_size,"mtime":a.st_mtime} for a in f.listdir_attr(values[0])]
+            if method=="read_chunk":
+                with f.open(values[0],"rb") as stream:
+                    stream.seek(int(values[1]));return enc(stream.read(min(int(values[2]),262144)))
+            if method=="create":
+                with f.open(values[0],"wx"):pass
+                return None
+            if method=="write_chunk":
+                payload=dec(values[2])
+                if len(payload)>262144:raise ValueError("Chunk too large")
+                with f.open(values[0],"r+b") as stream:
+                    stream.seek(int(values[1]));stream.write(payload)
+                return None
             if method=="read":
                 with f.open(values[0],"rb") as stream:return enc(stream.read(min(int(values[1]),4*1024*1024+1)))
             if method=="write":
@@ -130,7 +145,7 @@ class Engine:
             if method in ("stat","lstat"):
                 a=getattr(f,method)(*values)
                 return {k:getattr(a,k) for k in ("st_mode","st_uid","st_gid","st_size")}
-            if method in ("normalize","chown","chmod","rename","posix_rename","remove"):
+            if method in ("normalize","chown","chmod","rename","posix_rename","remove","mkdir","rmdir"):
                 return getattr(f,method)(*values)
         raise ValueError("Unknown operation")
 
