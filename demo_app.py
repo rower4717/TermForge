@@ -101,6 +101,14 @@ def self_test():
         cards.populate([{"id":"a","name":"Test","host":"127.0.0.1","port":22,"user":"root"}],lambda host:"#3498db","a")
         assert "a" in cards.cards
         cards.update_status([])
+        root.update_idletasks()
+        card=cards.cards["a"][0]
+        assert int(card.shell.cget("height"))>=card.winfo_reqheight()+18
+        form=ConnectionForm(root,{k:tk.StringVar() for k in ("name","host","port","user","password")},tk.BooleanVar(),lambda:None,lambda:None,lambda:None,lambda:None)
+        root.update_idletasks()
+        form.measure()
+        assert int(form.cget("height"))>=form.content.winfo_reqheight()+40
+        form.destroy()
         cards.destroy()
         book.destroy()
         root.update_idletasks()
@@ -139,8 +147,23 @@ def main():
     tabs.pack(fill="both",expand=True)
     home=ttk.Frame(tabs,padding=18)
     tabs.add(home,text="Sesje")
-    layout=ttk.Frame(home)
-    layout.pack(anchor="n",pady=(26,0))
+    home_canvas=tk.Canvas(home,highlightthickness=0,borderwidth=0,background=ttk.Style(root).lookup(".","background"))
+    home_scroll=ttk.Scrollbar(home,command=home_canvas.yview)
+    home_canvas.configure(yscrollcommand=home_scroll.set)
+    home_canvas.pack(side="left",fill="both",expand=True)
+    layout=ttk.Frame(home_canvas)
+    layout_window=home_canvas.create_window(0,12,anchor="n",window=layout)
+    def fit_workspace(event=None):
+        width=home_canvas.winfo_width()
+        height=layout.winfo_reqheight()+24
+        home_canvas.coords(layout_window,width//2,12)
+        home_canvas.configure(scrollregion=(0,0,width,max(height,home_canvas.winfo_height())))
+        if height>home_canvas.winfo_height()+2:
+            if not home_scroll.winfo_manager():home_scroll.pack(side="right",fill="y",before=home_canvas)
+        elif home_scroll.winfo_manager():
+            home_scroll.pack_forget();home_canvas.yview_moveto(0)
+    layout.bind("<Configure>",fit_workspace)
+    home_canvas.bind("<Configure>",fit_workspace)
     active=[]
     editors=[]
     color_path=data/"session-colors.json"
@@ -202,11 +225,12 @@ def main():
     right=ConnectionForm(layout,fields,remember,lambda:connect(),save,delete,new)
     right.pack(side="left",anchor="n")
     def fit_home(event=None):
-        available=max(600,min(1060,home.winfo_width()-12))
+        available=max(580,min(1060,home_canvas.winfo_width()-24))
         left_width=int((available-24)*.52)
         listing.canvas.configure(width=left_width,height=max(180,min(530,home.winfo_height()-100)))
         right.configure(width=available-24-left_width)
-    home.bind("<Configure>",fit_home)
+        fit_workspace()
+    home_canvas.bind("<Configure>",fit_home,add="+")
     def color_session(term,host):
         color=color_for(host)
         tabs.set_color(term,color)
@@ -397,6 +421,7 @@ def main():
             settings["auto_reconnect"]=auto_reconnect.get()
             settings["theme"]=theme.get()
             apply_theme(root,theme.get())
+            home_canvas.configure(background=ttk.Style(root).lookup(".","background"))
             listing.refresh_theme()
             listing.update_status(active)
             right.refresh_theme()

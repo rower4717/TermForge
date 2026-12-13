@@ -27,6 +27,17 @@ class RoundedPanel(tk.Canvas):
         self.fill="#292d34";self.edge=None
         self.back=self.create_image(0,0,anchor="nw")
         self.bind("<Configure>",self.redraw,add="+")
+    def fit_content(self,content,window,padx,pady):
+        def measure(event=None):
+            height=content.winfo_reqheight()+2*pady
+            if int(self.cget("height"))!=height:self.configure(height=height)
+        def resize(event):
+            self.itemconfigure(window,width=max(1,event.width-2*padx),height=0)
+            measure()
+        self.bind("<Configure>",resize,add="+")
+        content.bind("<Configure>",measure,add="+")
+        self.after_idle(measure)
+        return measure
     def redraw(self,event=None):
         width,height=self.winfo_width(),self.winfo_height()
         if min(width,height)<2:return
@@ -87,11 +98,11 @@ class SessionCards(ttk.Frame):
         self.cards={};self.selected=selected
         for row in rows:
             key=row["id"];accent=color(row["host"])
-            shell=RoundedPanel(self.body,height=88)
+            shell=RoundedPanel(self.body,height=1)
             shell.pack(fill="x",pady=(0,10),padx=2)
             frame=tk.Frame(shell,borderwidth=0)
             win=shell.create_window(12,9,window=frame,anchor="nw")
-            shell.bind("<Configure>",lambda e,s=shell,w=win:s.itemconfigure(w,width=max(1,e.width-24),height=max(1,e.height-18)),add="+")
+            measure=shell.fit_content(frame,win,12,9)
             frame.shell=shell
             icon=tk.Label(frame,borderwidth=0)
             icon.art=server_icon(accent)
@@ -113,6 +124,7 @@ class SessionCards(ttk.Frame):
                 widget.bind("<Double-1>",lambda e,k=key:self.on_connect(k))
                 widget.bind("<MouseWheel>",self.wheel)
             self.paint(key)
+            measure()
         self.add_card=ttk.Button(self.body,text="+  Dodaj nową sesję",style="SessionSecondary.TButton",command=self.new_callback)
         self.add_card.pack(fill="x",padx=2,pady=(4,8))
         self.after_idle(self.update_scroll)
@@ -138,12 +150,11 @@ class SessionCards(ttk.Frame):
 
 class ConnectionForm(RoundedPanel):
     def __init__(self,parent,fields,remember,connect,save,delete,new):
-        super().__init__(parent,width=400,height=470)
+        super().__init__(parent,width=400,height=1)
         self.fields=fields
         self.content=ttk.Frame(self,style="SessionForm.TFrame",padding=4)
         self.content_window=self.create_window(20,20,window=self.content,anchor="nw")
-        self.bind("<Configure>",lambda e:self.itemconfigure(self.content_window,width=max(1,e.width-40)),add="+")
-        self.content.bind("<Configure>",lambda e:self.configure(height=self.content.winfo_reqheight()+40) if self.winfo_reqheight()!=self.content.winfo_reqheight()+40 else None)
+        self.measure=self.fit_content(self.content,self.content_window,20,20)
         ttk.Label(self.content,text="Połączenie SSH",style="SessionTitle.TLabel").pack(anchor="w")
         ttk.Label(self.content,text="Dane dostępu do serwera",style="SessionHint.TLabel").pack(anchor="w",pady=(2,14))
         def field(parent,key,label):
@@ -171,6 +182,7 @@ class ConnectionForm(RoundedPanel):
         ttk.Button(actions,text="Usuń",style="SessionDanger.TButton",command=delete).pack(side="right")
         self.password.bind("<Return>",lambda e:connect())
         self.refresh_theme()
+        self.measure()
     def refresh_theme(self):
         s=ttk.Style(self)
         dark=s.lookup(".","background")=="#202124"
@@ -191,3 +203,4 @@ class ConnectionForm(RoundedPanel):
         s.configure("Session.TCheckbutton",background=card,foreground=fg)
         s.configure("SessionPrimary.TButton",background="#176ba5",foreground="#ffffff",padding=10,font=("Segoe UI",11,"bold"),bordercolor="#176ba5",lightcolor="#176ba5",darkcolor="#176ba5")
         s.map("SessionPrimary.TButton",background=[("active","#2184c5"),("pressed","#155985")],foreground=[("!disabled","#ffffff")])
+        self.after_idle(self.measure)
