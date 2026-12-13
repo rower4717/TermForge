@@ -10,6 +10,33 @@ def dark_mode(mode):
             return winreg.QueryValueEx(key,"AppsUseLightTheme")[0]==0
     except OSError:return False
 
+def apply_titlebar(root,dark):
+    """Use native Windows caption colors without replacing window chrome."""
+    import sys
+    if sys.platform!="win32":return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32=ctypes.windll.user32
+        user32.GetAncestor.argtypes=[wintypes.HWND,wintypes.UINT]
+        user32.GetAncestor.restype=wintypes.HWND
+        hwnd=user32.GetAncestor(root.winfo_id(),2)
+        if not hwnd:return
+        set_attr=ctypes.windll.dwmapi.DwmSetWindowAttribute
+        set_attr.argtypes=[wintypes.HWND,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD]
+        set_attr.restype=ctypes.c_long
+        value=ctypes.c_int(int(dark))
+        if set_attr(hwnd,20,ctypes.byref(value),ctypes.sizeof(value))!=0:
+            set_attr(hwnd,19,ctypes.byref(value),ctypes.sizeof(value))
+        # Windows 11 supports explicit caption and text colors.
+        caption=ctypes.c_uint32(0x00242120 if dark else 0xffffffff)
+        text=ctypes.c_uint32(0x00eeeeee if dark else 0xffffffff)
+        set_attr(hwnd,35,ctypes.byref(caption),ctypes.sizeof(caption))
+        set_attr(hwnd,36,ctypes.byref(text),ctypes.sizeof(text))
+        user32.RedrawWindow.argtypes=[wintypes.HWND,ctypes.c_void_p,ctypes.c_void_p,wintypes.UINT]
+        user32.RedrawWindow(hwnd,None,None,0x0401)
+    except (OSError,AttributeError,tk.TclError):pass
+
 def apply_theme(root,mode):
     dark=dark_mode(mode)
     bg,fg,field,button=("#202124","#eeeeee","#303134","#3c4043") if dark else ("#f0f0f0","#202124","#ffffff","#e5e5e5")
@@ -33,6 +60,8 @@ def apply_theme(root,mode):
         if isinstance(w,tk.Listbox):w.configure(background=field,foreground=fg)
         for child in w.winfo_children():walk(child)
     walk(root)
+    apply_titlebar(root,dark)
+    root.after_idle(lambda:apply_titlebar(root,dark) if root.winfo_exists() else None)
 
 class CloseNotebook(ttk.Frame):
     """Notebook with individually colored full tab headers and scrollable strip."""
