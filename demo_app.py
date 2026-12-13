@@ -12,7 +12,7 @@ from version_panel import VersionPanel
 from sessions import Sessions
 from appearance import apply_theme, CloseNotebook
 from session_colors import host_color
-from terminal_font import font_size
+from terminal_font import font_size,global_font_settings
 from help_page import HelpPage
 from terminal import Terminal
 from ssh_worker import discover,worker_main
@@ -334,6 +334,20 @@ def main():
     size=tk.IntVar(value=settings.get("font_size",12))
     ttk.Label(appearance,text="Domyślny rozmiar czcionki terminala (bez indywidualnego ustawienia IP)").pack(anchor="w")
     ttk.Spinbox(appearance,from_=8,to=32,textvariable=size,width=8).pack(anchor="w")
+    global_box=ttk.LabelFrame(appearance,text="Rozmiar czcionki we wszystkich terminalach",padding=8)
+    global_box.pack(fill="x",pady=8)
+    global_size=tk.IntVar(value=settings.get("font_size",12))
+    ttk.Spinbox(global_box,from_=8,to=32,textvariable=global_size,width=6).pack(side="left",padx=(0,8))
+    def apply_global_font():
+        try:
+            updated=global_font_settings(settings,global_size.get())
+            atomic_json(settings_path,updated)
+            settings.update(updated)
+            size.set(updated["font_size"])
+            for term in active:term.apply_font(updated["font_size"])
+        except Exception as e:messagebox.showerror("Rozmiar czcionki",str(e),parent=root)
+    ttk.Button(global_box,text="Zastosuj do wszystkich",command=apply_global_font).pack(side="left")
+    ttk.Label(appearance,text="Zastępuje wcześniejsze indywidualne rozmiary IP. Można je ponownie zmienić w terminalach.",wraplength=620).pack(anchor="w")
     def color(key):
         defaults={"background":"#101010","prompt_color":"#75d780","command_color":"#ffffff","output_color":settings.get("foreground","#a9d2fa")}
         value=colorchooser.askcolor(settings.get(key,defaults.get(key,"#ffffff")),parent=root)[1]
@@ -350,6 +364,7 @@ def main():
             n=size.get()
             if not 8<=n<=32:raise ValueError("Rozmiar 8–32")
             settings["font_size"]=n
+            global_size.set(n)
             settings["auto_reconnect"]=auto_reconnect.get()
             settings["theme"]=theme.get()
             apply_theme(root,theme.get())
