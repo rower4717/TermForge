@@ -60,6 +60,13 @@ def self_test():
         probe.select_all()
         probe.key(SimpleNamespace(keysym="Escape",state=0))
         assert not probe.text.tag_ranges("tf_selection")
+        before=probe.text.get("1.0","end-1c")
+        probe.resize=lambda *args: (_ for _ in ()).throw(AssertionError("Zoom must not resize VT"))
+        probe.render=lambda: (_ for _ in ()).throw(AssertionError("Zoom must not redraw VT"))
+        probe.apply_font(8)
+        assert probe.text.get("1.0","end-1c")==before
+        probe.apply_font(16)
+        assert probe.text.get("1.0","end-1c")==before
         probe.text.destroy()
         probe.session_banner=tk.Label(root)
         probe.terminal_border=tk.Frame(root)

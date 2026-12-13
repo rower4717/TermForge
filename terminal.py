@@ -34,6 +34,7 @@ class Terminal(ttk.Frame):
         self.data=data
         self.font_key=host_key(row["host"])
         self.font_size=font_size(settings,self.font_key)
+        self.viewport_size=None
         self.selecting=False
         self.pending_render=False
         self.selection=[]
@@ -59,7 +60,7 @@ class Terminal(ttk.Frame):
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
         self.terminal_border=tk.Frame(self,borderwidth=0,padx=5,pady=5)
         self.terminal_border.pack(fill="both",expand=True)
-        self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Courier New",self.font_size),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
+        self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Courier New",self.font_size),width=1,height=1,wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
         self.text.pack(fill="both",expand=True)
         self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
         self.text.tag_configure("tf_selection",background="#39566e",foreground="#ffffff")
@@ -87,9 +88,8 @@ class Terminal(ttk.Frame):
         return "break"
     def apply_font(self,size):
         self.font_size=size
+        # Zoom is presentation only: never resize the VT buffer or remote PTY.
         self.text.configure(font=("Courier New",size))
-        self.resize()
-        self.render()
     def change_font(self,delta):
         size=max(8,min(32,self.font_size+delta))
         if size==self.font_size:return
@@ -237,6 +237,11 @@ class Terminal(ttk.Frame):
         if hasattr(self,"log"):self.log.emit("render",ms=elapsed(start),rows=self.screen.lines,cols=self.screen.columns)
     def resize(self,event=None):
         if not self.alive or getattr(self,"replaying",False):return
+        if not self.text.winfo_ismapped():return
+        viewport=(self.text.winfo_width(),self.text.winfo_height())
+        if min(viewport)<=1:return
+        if event is not None and viewport==self.viewport_size:return
+        self.viewport_size=viewport
         f=font.Font(font=self.text.cget("font"))
         cols=max(20,self.text.winfo_width()//max(1,f.measure("M"))-1)
         rows=max(5,self.text.winfo_height()//max(1,f.metrics("linespace"))-1)
