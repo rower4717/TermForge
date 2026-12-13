@@ -67,6 +67,11 @@ def self_test():
         assert probe.text.get("1.0","end-1c")==before
         probe.apply_font(16)
         assert probe.text.get("1.0","end-1c")==before
+        probe.text.tag_add("cursor","2.1","2.2")
+        seen=[]
+        probe.text.see=lambda index:seen.append(index)
+        probe.reveal_cursor()
+        assert seen==["2.1"]
         probe.text.destroy()
         probe.session_banner=tk.Label(root)
         probe.terminal_border=tk.Frame(root)

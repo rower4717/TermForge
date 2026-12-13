@@ -90,6 +90,12 @@ class Terminal(ttk.Frame):
         self.font_size=size
         # Zoom is presentation only: never resize the VT buffer or remote PTY.
         self.text.configure(font=("Courier New",size))
+        self.text.after_idle(self.reveal_cursor)
+    def reveal_cursor(self):
+        if not self.text.winfo_exists():return
+        if self.selecting or self.selection:return
+        ranges=self.text.tag_ranges("cursor")
+        if ranges:self.text.see(str(ranges[0]))
     def change_font(self,delta):
         size=max(8,min(32,self.font_size+delta))
         if size==self.font_size:return
@@ -188,7 +194,7 @@ class Terminal(ttk.Frame):
         if dirty:self.render()
         if self.replaying and self.conn.events.empty():self.replaying=False
         if before or gap>100:self.log.emit("gui_poll",gap_ms=gap,ms=elapsed(start),before=before,after=self.conn.events.qsize(),dirty=dirty,pending=self.pending_render,selected=bool(self.selection),selecting=self.selecting,replay=self.replaying)
-        self.after(40,self.poll)
+        self.after(poll_delay(self.conn.events),self.poll)
     def render(self):
         start=clock()
         if self.selecting or self.selection:
@@ -234,6 +240,8 @@ class Terminal(ttk.Frame):
             self.text.tag_raise("cursor")
         self.text.tag_raise("tf_selection")
         self.text.configure(state="disabled")
+        if self.screen.history.position==self.screen.history.size:
+            self.reveal_cursor()
         if hasattr(self,"log"):self.log.emit("render",ms=elapsed(start),rows=self.screen.lines,cols=self.screen.columns)
     def resize(self,event=None):
         if not self.alive or getattr(self,"replaying",False):return
