@@ -25,10 +25,8 @@ def host_color(host,mapping):
     mapping[key]=color
     return color
 
-def tab_marker(master,color):
-    import tkinter as tk
-    # Native ttk notebooks support a per-tab image, but not a per-tab background.
-    # A wide color swatch remains visible under either theme and selection state.
-    image=tk.PhotoImage(master=master,width=18,height=14)
-    image.put(color,to=(0,0,18,14))
-    return image
+def contrast_text(color):
+    rgb=[int(color[i:i+2],16)/255 for i in (1,3,5)]
+    linear=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in rgb]
+    lum=sum(a*b for a,b in zip(linear,(.2126,.7152,.0722)))
+    return "#ffffff" if lum<.179 else "#000000"

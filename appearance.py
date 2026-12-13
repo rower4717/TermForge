@@ -25,34 +25,113 @@ def apply_theme(root,mode):
     root.option_add("*Listbox.background",field)
     root.option_add("*Listbox.foreground",fg)
     def walk(w):
+        if isinstance(w,CloseNotebook):w.refresh_theme()
         if isinstance(w,tk.Listbox):w.configure(background=field,foreground=fg)
         for child in w.winfo_children():walk(child)
     walk(root)
 
-class CloseNotebook(ttk.Notebook):
+class CloseNotebook(ttk.Frame):
+    """Notebook with individually colored full tab headers and scrollable strip."""
     def __init__(self,parent):
         super().__init__(parent)
-        self.callbacks={}
-        self.bind("<Button-1>",self.click,add="+")
+        self.pages={}
+        self.current=""
+        self.strip=tk.Canvas(self,height=32,highlightthickness=0,borderwidth=0)
+        self.strip.pack(side="top",fill="x")
+        self.headers=tk.Frame(self.strip,borderwidth=0)
+        self.window=self.strip.create_window(0,0,anchor="nw",window=self.headers)
+        self.scroll=ttk.Scrollbar(self,orient="horizontal",command=self.strip.xview)
+        self.strip.configure(xscrollcommand=self.scroll.set)
+        self.headers.bind("<Configure>",self._layout)
+        self.strip.bind("<Configure>",self._layout)
+        self.strip.bind("<MouseWheel>",self._wheel)
+        self.refresh_theme()
+    def _wheel(self,event):
+        self.strip.xview_scroll(-1 if event.delta>0 else 1,"units")
+        return "break"
+    def _layout(self,event=None):
+        self.strip.configure(scrollregion=self.strip.bbox("all"),height=max(30,self.headers.winfo_reqheight()))
+        if self.headers.winfo_reqwidth()>self.strip.winfo_width():
+            if not self.scroll.winfo_manager():self.scroll.pack(side="top",fill="x",after=self.strip)
+        elif self.scroll.winfo_manager():
+            self.scroll.pack_forget()
+            self.strip.xview_moveto(0)
+    def add(self,child,*,text):
+        key=str(child)
+        if key in self.pages:raise ValueError("Duplicate tab")
+        frame=tk.Frame(self.headers,borderwidth=0,highlightthickness=2)
+        frame.pack(side="left",padx=(0,2),fill="y")
+        title=tk.Label(frame,text=text,padx=10,pady=5,borderwidth=0)
+        title.pack(side="left",fill="both",expand=True)
+        page=dict(child=child,frame=frame,title=title,text=text,color=None,close=None,button=None)
+        self.pages[key]=page
+        for widget in (frame,title):
+            widget.bind("<Button-1>",lambda e,k=key:self.select(k))
+            widget.bind("<MouseWheel>",self._wheel)
+        self._paint(key)
+        if not self.current:self.select(key)
     def closable(self,child,callback):
-        self.callbacks[str(child)]=callback
-        self.tab(child,text=self.tab(child,"text")+"   ×")
+        key=str(child);page=self.pages[key]
+        page["close"]=callback
+        button=tk.Label(page["frame"],text="×",padx=7,pady=5,borderwidth=0,cursor="hand2")
+        button.pack(side="right",fill="y")
+        button.bind("<Button-1>",lambda e:callback())
+        button.bind("<MouseWheel>",self._wheel)
+        page["button"]=button
+        self._paint(key)
+    def set_color(self,child,color):
+        key=str(child)
+        self.pages[key]["color"]=color
+        self._paint(key)
+    def _paint(self,key):
+        page=self.pages[key]
+        style=ttk.Style(self)
+        bg=page["color"] or style.lookup("TButton","background") or "#e5e5e5"
+        fg=style.lookup(".","foreground") or "#202124"
+        if page["color"]:
+            from session_colors import contrast_text
+            fg=contrast_text(bg)
+        border=fg if key==self.current else bg
+        page["frame"].configure(background=bg,highlightbackground=border,highlightcolor=border)
+        for widget in (page["title"],page["button"]):
+            if widget is not None:widget.configure(background=bg,foreground=fg)
+    def refresh_theme(self):
+        bg=ttk.Style(self).lookup(".","background") or "#f0f0f0"
+        self.strip.configure(background=bg)
+        self.headers.configure(background=bg)
+        for key in self.pages:self._paint(key)
+    def tabs(self):return tuple(self.pages)
+    def tab(self,child,option):
+        page=self.pages[str(child)]
+        if option=="text":return page["text"]+("   ×" if page["close"] else "")
+        raise ValueError(option)
+    def select(self,child=None):
+        if child is None:return self.current
+        key=str(child)
+        if key==self.current:return
+        old=self.current
+        if old in self.pages:self.pages[old]["child"].pack_forget()
+        self.current=key
+        self.pages[key]["child"].pack(side="top",fill="both",expand=True)
+        if old in self.pages:self._paint(old)
+        self._paint(key)
+        self.update_idletasks()
+        frame=self.pages[key]["frame"]
+        total=max(1,self.headers.winfo_width())
+        left=self.strip.canvasx(0)
+        right=left+self.strip.winfo_width()
+        if frame.winfo_x()<left:self.strip.xview_moveto(frame.winfo_x()/total)
+        elif frame.winfo_x()+frame.winfo_width()>right:
+            self.strip.xview_moveto(max(0,(frame.winfo_x()+frame.winfo_width()-self.strip.winfo_width())/total))
+        self.event_generate("<<NotebookTabChanged>>")
     def forget(self,child):
-        self.callbacks.pop(str(child),None)
-        super().forget(child)
-    def click(self,event):
-        try:
-            index=self.index(f"@{event.x},{event.y}")
-            child=self.tabs()[index]
-            if child not in self.callbacks:return
-            # Detect the rightmost portion of the tab using hit testing.
-            right=event.x
-            while right<self.winfo_width():
-                try:
-                    if self.index(f"@{right},{event.y}")!=index:break
-                except tk.TclError:break
-                right+=1
-            if right-event.x<=24:
-                self.callbacks[child]()
-                return "break"
-        except tk.TclError:pass
+        key=str(child)
+        keys=list(self.pages)
+        idx=keys.index(key)
+        page=self.pages.pop(key)
+        page["child"].pack_forget()
+        page["frame"].destroy()
+        if self.current==key:
+            self.current=""
+            remaining=list(self.pages)
+            if remaining:self.select(remaining[min(idx,len(remaining)-1)])

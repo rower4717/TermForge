@@ -11,7 +11,7 @@ from frame_core import Store,atomic_json
 from version_panel import VersionPanel
 from sessions import Sessions
 from appearance import apply_theme, CloseNotebook
-from session_colors import host_color,tab_marker
+from session_colors import host_color
 from help_page import HelpPage
 from terminal import Terminal
 from ssh_worker import discover,worker_main
@@ -65,9 +65,15 @@ def self_test():
         tab=ttk.Frame(book)
         book.add(tab,text="test")
         book.closable(tab,lambda:None)
-        marker=tab_marker(book,host_color("127.0.0.1",{}))
-        book.tab(tab,image=marker,compound="left")
-        assert str(book.tab(tab,"image")[0])==str(marker)
+        book.set_color(tab,"#3498db")
+        assert book.pages[str(tab)]["title"].cget("background")=="#3498db"
+        second=ttk.Frame(book)
+        book.add(second,text="second")
+        book.set_color(second,"#e67e22")
+        book.select(second)
+        assert book.select()==str(second)
+        book.forget(second)
+        assert book.select()==str(tab)
         assert book.tab(tab,"text").endswith("×")
         apply_theme(root,"Jasny")
         book.destroy()
@@ -169,8 +175,7 @@ def main():
         if before!=host_colors:
             try:atomic_json(color_path,host_colors)
             except OSError:pass
-        term.tab_marker=tab_marker(tabs,color)
-        tabs.tab(term,image=term.tab_marker,compound="left")
+        tabs.set_color(term,color)
     def close_editor(editor):
         tabs.forget(editor)
         editors.remove(editor)
