@@ -12,6 +12,7 @@ from version_panel import VersionPanel
 from sessions import Sessions
 from appearance import apply_theme, CloseNotebook
 from session_colors import host_color
+from session_page import SessionCards,ConnectionForm
 from terminal_font import font_size,global_font_settings
 from help_page import HelpPage
 from terminal import Terminal
@@ -96,6 +97,11 @@ def self_test():
         assert book.select()==str(tab)
         assert book.tab(tab,"text").endswith("×")
         apply_theme(root,"Jasny")
+        cards=SessionCards(root,lambda k:None,lambda k:None,lambda:None)
+        cards.populate([{"id":"a","name":"Test","host":"127.0.0.1","port":22,"user":"root"}],lambda host:"#3498db","a")
+        assert "a" in cards.cards
+        cards.update_status([])
+        cards.destroy()
         book.destroy()
         root.update_idletasks()
     finally:root.destroy()
@@ -133,34 +139,40 @@ def main():
     tabs.pack(fill="both",expand=True)
     home=ttk.Frame(tabs,padding=18)
     tabs.add(home,text="Sesje")
-    left=ttk.Frame(home)
-    left.pack(side="left",fill="both",expand=True,padx=(0,20))
-    ttk.Label(left,text="Zapisane sesje",font=("Segoe UI",15,"bold")).pack(anchor="w")
-    listing=tk.Listbox(left,font=("Segoe UI",12),exportselection=False)
-    listing.pack(fill="both",expand=True,pady=8)
-    right=ttk.Frame(home)
-    right.pack(side="right",fill="both",expand=True)
-    ttk.Label(right,text="Połączenie SSH",font=("Segoe UI",18,"bold")).pack(anchor="w",pady=(0,15))
-    fields={}
-    for key,label,default in (("name","Nazwa sesji",""),("host","Adres IP / host",""),("port","Port","22"),("user","Login","root"),("password","Hasło","")):
-        ttk.Label(right,text=label).pack(anchor="w")
-        fields[key]=tk.StringVar(value=default)
-        ttk.Entry(right,textvariable=fields[key],show="*" if key=="password" else "").pack(fill="x",pady=(0,8))
+    layout=ttk.Frame(home)
+    layout.pack(anchor="nw",fill="y",expand=False)
+    active=[]
+    editors=[]
+    color_path=data/"session-colors.json"
+    try:
+        host_colors=json.loads(color_path.read_text(encoding="utf-8"))
+        if not isinstance(host_colors,dict):host_colors={}
+        host_colors={k:v for k,v in host_colors.items() if isinstance(v,str) and len(v)==7 and v.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in v[1:])}
+    except (OSError,ValueError):host_colors={}
+    fields={key:tk.StringVar(value=default) for key,default in (("name",""),("host",""),("port","22"),("user","root"),("password",""))}
     remember=tk.BooleanVar(value=True)
-    ttk.Checkbutton(right,text="Zapisuj hasło",variable=remember).pack(anchor="w")
     selected=None
     rows=[]
+    def color_for(host):
+        before=dict(host_colors)
+        value=host_color(host,host_colors)
+        if before!=host_colors:
+            try:atomic_json(color_path,host_colors)
+            except OSError:pass
+        return value
     def reload():
         nonlocal rows
         rows=sessions.list()
-        listing.delete(0,"end")
-        for r in rows:listing.insert("end",r["name"]+" — "+r["host"])
-    def load(event=None):
+        listing.populate(rows,color_for,selected)
+        listing.update_status(active)
+    def load(key):
         nonlocal selected
-        if not listing.curselection():return
-        r=rows[listing.curselection()[0]]
-        selected=r["id"]
-        for key in ("name","host","port","user"):fields[key].set(r[key])
+        r=next((x for x in rows if x["id"]==key),None)
+        if r is None:return
+        selected=key
+        listing.select(key)
+        for field in ("name","host","port","user"):fields[field].set(r[field])
+        remember.set(bool(r.get("secret")))
         try:fields["password"].set(sessions.password(r))
         except Exception as e:
             fields["password"].set("")
@@ -168,7 +180,8 @@ def main():
     def new():
         nonlocal selected
         selected=None
-        listing.selection_clear(0,"end")
+        listing.select(None)
+        remember.set(True)
         for k,v in fields.items():v.set("22" if k=="port" else ("root" if k=="user" else ""))
     def save():
         nonlocal selected
@@ -181,20 +194,20 @@ def main():
             sessions.delete(selected)
             new()
             reload()
-    active=[]
-    editors=[]
-    color_path=data/"session-colors.json"
-    try:
-        host_colors=json.loads(color_path.read_text(encoding="utf-8"))
-        if not isinstance(host_colors,dict):host_colors={}
-        host_colors={k:v for k,v in host_colors.items() if isinstance(v,str) and len(v)==7 and v.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in v[1:])}
-    except (OSError,ValueError):host_colors={}
+    def connect_card(key):
+        load(key)
+        connect()
+    listing=SessionCards(layout,load,connect_card,new)
+    listing.pack(side="left",fill="both",expand=True,padx=(0,20))
+    right=ConnectionForm(layout,fields,remember,lambda:connect(),save,delete,new)
+    right.pack(side="left",anchor="n",fill="x")
+    def fit_home(event=None):
+        width=max(320,min(480,(home.winfo_width()-60)//2))
+        listing.canvas.configure(width=width)
+        layout.configure(width=min(1040,max(1,home.winfo_width()-36)))
+    home.bind("<Configure>",fit_home)
     def color_session(term,host):
-        before=dict(host_colors)
-        color=host_color(host,host_colors)
-        if before!=host_colors:
-            try:atomic_json(color_path,host_colors)
-            except OSError:pass
+        color=color_for(host)
         tabs.set_color(term,color)
         term.set_session_color(color)
     def close_editor(editor):
@@ -234,10 +247,6 @@ def main():
             if not row["host"] or not row["user"] or not 1<=row["port"]<=65535:raise ValueError("Uzupełnij adres, port i login.")
             attach_terminal(row,fields["password"].get())
         except Exception as e:messagebox.showerror("SSH",str(e))
-    listing.bind("<<ListboxSelect>>",load)
-    listing.bind("<Double-1>",lambda e:(load(),connect()))
-    for label,fn in (("Połącz",connect),("Zapisz sesję",save),("Nowa",new),("Usuń",delete)):
-        ttk.Button(right,text=label,command=fn).pack(fill="x",pady=3)
     reload()
     result=0
     def can_exit():
@@ -266,6 +275,7 @@ def main():
     update_bar=ttk.Progressbar(update_line,length=180)
     update_bar.pack(side="right",padx=6,pady=3)
     def refresh_activity():
+        listing.update_status(active)
         current=tabs.select()
         term=next((x for x in active if str(x)==current),None)
         if term:
@@ -386,6 +396,9 @@ def main():
             settings["auto_reconnect"]=auto_reconnect.get()
             settings["theme"]=theme.get()
             apply_theme(root,theme.get())
+            listing.refresh_theme()
+            listing.update_status(active)
+            right.refresh_theme()
             settings["disabled"]=[k for k,v in switches.items() if not v.get()]
             atomic_json(settings_path,settings)
             for term in active:
