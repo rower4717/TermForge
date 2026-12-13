@@ -140,7 +140,7 @@ def main():
     home=ttk.Frame(tabs,padding=18)
     tabs.add(home,text="Sesje")
     layout=ttk.Frame(home)
-    layout.pack(anchor="nw",fill="y",expand=False)
+    layout.pack(anchor="n",pady=(26,0))
     active=[]
     editors=[]
     color_path=data/"session-colors.json"
@@ -198,13 +198,14 @@ def main():
         load(key)
         connect()
     listing=SessionCards(layout,load,connect_card,new)
-    listing.pack(side="left",fill="both",expand=True,padx=(0,20))
+    listing.pack(side="left",anchor="n",fill="y",padx=(0,24))
     right=ConnectionForm(layout,fields,remember,lambda:connect(),save,delete,new)
-    right.pack(side="left",anchor="n",fill="x")
+    right.pack(side="left",anchor="n")
     def fit_home(event=None):
-        width=max(320,min(480,(home.winfo_width()-60)//2))
-        listing.canvas.configure(width=width)
-        layout.configure(width=min(1040,max(1,home.winfo_width()-36)))
+        available=max(600,min(1060,home.winfo_width()-12))
+        left_width=int((available-24)*.52)
+        listing.canvas.configure(width=left_width,height=max(180,min(530,home.winfo_height()-100)))
+        right.configure(width=available-24-left_width)
     home.bind("<Configure>",fit_home)
     def color_session(term,host):
         color=color_for(host)
