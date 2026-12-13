@@ -59,10 +59,6 @@ class Terminal(ttk.Frame):
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
         self.terminal_border=tk.Frame(self,borderwidth=0,padx=5,pady=5)
         self.terminal_border.pack(fill="both",expand=True)
-        self.font_label=tk.StringVar(value=str(self.font_size))
-        ttk.Button(bar,text="A+",width=3,command=lambda:self.change_font(1)).pack(side="right")
-        ttk.Label(bar,textvariable=self.font_label,width=3,anchor="center").pack(side="right")
-        ttk.Button(bar,text="A−",width=3,command=lambda:self.change_font(-1)).pack(side="right")
         self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Courier New",self.font_size),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
         self.text.pack(fill="both",expand=True)
         self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
@@ -91,7 +87,6 @@ class Terminal(ttk.Frame):
         return "break"
     def apply_font(self,size):
         self.font_size=size
-        self.font_label.set(str(size))
         self.text.configure(font=("Courier New",size))
         self.resize()
         self.render()
@@ -293,6 +288,9 @@ class Terminal(ttk.Frame):
             if self.pending_render:self.render()
             return "break"
         ctrl=bool(e.state&4)
+        if ctrl and e.keysym in ("plus","equal","KP_Add","minus","KP_Subtract"):
+            self.change_font(-1 if e.keysym in ("minus","KP_Subtract") else 1)
+            return "break"
         if ctrl:
             try:
                 if self.registry.dispatch("Ctrl+"+e.keysym.upper(),self):return "break"
