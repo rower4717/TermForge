@@ -60,6 +60,13 @@ def self_test():
         probe.key(SimpleNamespace(keysym="Escape",state=0))
         assert not probe.text.tag_ranges("tf_selection")
         probe.text.destroy()
+        probe.session_banner=tk.Label(root)
+        probe.terminal_border=tk.Frame(root)
+        probe.set_session_color("#3498db")
+        assert probe.session_banner.cget("background")=="#3498db"
+        assert probe.terminal_border.cget("background")=="#3498db"
+        probe.session_banner.destroy()
+        probe.terminal_border.destroy()
         apply_theme(root,"Ciemny")
         book=CloseNotebook(root)
         tab=ttk.Frame(book)
@@ -176,6 +183,7 @@ def main():
             try:atomic_json(color_path,host_colors)
             except OSError:pass
         tabs.set_color(term,color)
+        term.set_session_color(color)
     def close_editor(editor):
         tabs.forget(editor)
         editors.remove(editor)

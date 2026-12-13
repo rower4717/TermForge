@@ -15,6 +15,7 @@ from shortcuts.ctrl_f import MODULE as CTRL_F
 from remote_editor import nano_path
 from terminal_selection import spans, copy_selection
 from terminal_colors import fallback
+from session_colors import contrast_text
 from file_context import directory, filename_at, resolve
 
 class Terminal(ttk.Frame):
@@ -36,6 +37,8 @@ class Terminal(ttk.Frame):
         for m in (CTRL_A,CTRL_F):
             self.registry.register(m)
             self.registry.enable(m.id,m.id not in settings.get("disabled",[]))
+        self.session_banner=tk.Label(self,text=(row["name"] or row["host"])+"   |   "+row["host"],font=("Segoe UI",12,"bold"),anchor="center",pady=6,borderwidth=0)
+        self.session_banner.pack(fill="x")
         bar=ttk.Frame(self)
         bar.pack(fill="x")
         self.status=tk.StringVar(value="Łączenie…")
@@ -49,7 +52,9 @@ class Terminal(ttk.Frame):
         self.command_widgets=[]
         self.refresh_commands()
         ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
-        self.text=tk.Text(self,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
+        self.terminal_border=tk.Frame(self,borderwidth=0,padx=5,pady=5)
+        self.terminal_border.pack(fill="both",expand=True)
+        self.text=tk.Text(self.terminal_border,background=settings.get("background","#101010"),foreground=settings.get("foreground","#dddddd"),font=("Consolas",settings.get("font_size",12)),wrap="none",cursor="xterm",state="disabled",exportselection=False,selectbackground="#39566e",selectforeground="#ffffff",inactiveselectbackground="#39566e")
         self.text.pack(fill="both",expand=True)
         self.text.tag_configure("cursor",background="#cccccc",foreground="#101010")
         self.text.tag_configure("tf_selection",background="#39566e",foreground="#ffffff")
@@ -71,6 +76,9 @@ class Terminal(ttk.Frame):
         self.conn.start_poll(self.ask_host)
         self.log.emit("attach",replay=self.replaying)
         self.after(poll_delay(self.conn.events),self.poll)
+    def set_session_color(self,color):
+        self.session_banner.configure(background=color,foreground=contrast_text(color))
+        self.terminal_border.configure(background=color)
     def refresh_commands(self):
         for widget in self.command_bar.winfo_children():widget.destroy()
         self.command_widgets=[]
