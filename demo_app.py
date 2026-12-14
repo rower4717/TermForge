@@ -17,6 +17,7 @@ from session_page import SessionCards,ConnectionForm
 from terminal_font import font_size,global_font_settings
 from help_page import HelpPage
 from terminal import Terminal
+from local_shell import LocalConnection,shell_path
 from ssh_worker import discover,worker_main
 from command_buttons import CommandSettings,configured
 from diagnostics import report
@@ -276,11 +277,14 @@ def main():
             tabs.add(ed,text=Path(path).name)
             tabs.select(ed)
         except Exception as e:messagebox.showerror("Edytor",str(e))
-    def attach_terminal(row,password="",existing=None):
-        term=Terminal(tabs,data,row,password,open_editor,settings,existing)
+    def attach_terminal(row,password="",existing=None,local=None):
+        term=Terminal(tabs,data,row,password,open_editor,settings,existing,local)
         active.append(term)
         tabs.add(term,text=row["name"] or row["host"])
-        color_session(term,row["host"])
+        if local:
+            tabs.set_color(term,"#8064c7")
+            term.set_session_color("#8064c7")
+        else:color_session(term,row["host"])
         def disconnect():
             if term.files_busy():
                 messagebox.showinfo("Pliki","Poczekaj na zakończenie operacji plikowej.");return
@@ -307,7 +311,7 @@ def main():
     def can_exit():
         if any(term.files_busy() for term in active):
             messagebox.showinfo("Pliki","Poczekaj na zakończenie operacji plikowych.");return False
-        if active and not messagebox.askyesno("TermForge","Zamknąć aktywne sesje SSH?"):return False
+        if active and not messagebox.askyesno("TermForge","Zamknąć aktywne terminale?"):return False
         for ed in editors:
             if not ed.can_close():return False
         for ed in editors:ed.sftp.close()
@@ -352,6 +356,24 @@ def main():
             update_bar.start(12)
     settings_page=ttk.Frame(tabs,padding=8)
     tabs.add_settings(settings_page)
+    def launch_shell(kind="powershell"):
+        connection=None
+        try:
+            connection=LocalConnection(data,kind)
+            row={"name":"PowerShell 7" if kind=="pwsh" else "PowerShell","host":"Komputer lokalny","port":0,"user":""}
+            attach_terminal(row,local=connection)
+        except Exception as e:
+            if connection:connection.close()
+            messagebox.showerror("PowerShell",str(e),parent=root)
+    shell_button=ttk.Button(tabs.toolbar,text=">_",width=2,style="SettingsGear.TButton",command=launch_shell)
+    shell_button.pack(side="right",padx=(3,3),before=tabs.strip)
+    def shell_menu(event):
+        menu=tk.Menu(root,tearoff=False)
+        menu.add_command(label="Windows PowerShell",command=launch_shell)
+        menu.add_command(label="PowerShell 7",command=lambda:launch_shell("pwsh"),state="normal" if shell_path("pwsh") else "disabled")
+        try:menu.tk_popup(event.x_root,event.y_root)
+        finally:menu.grab_release()
+    shell_button.bind("<Button-3>",shell_menu)
     sections=ttk.Notebook(settings_page)
     sections.pack(fill="both",expand=True)
     panel=VersionPanel(sections,store,restart,report_progress)
@@ -372,6 +394,8 @@ def main():
         sections.select(help_tab)
     ttk.Button(panel,text="Instrukcja obsługi — opis funkcji",command=show_help).pack(anchor="w",pady=8)
     def allow_update(version):
+        if any(term.local for term in active):
+            messagebox.showinfo("TermForge","Zamknij lokalne zakładki PowerShell przed zmianą wersji. Sesje SSH pozostaną otwarte.");return False
         if any(term.files_busy() for term in active):
             messagebox.showinfo("Pliki","Poczekaj na zakończenie operacji plikowych.");return False
         if editors:

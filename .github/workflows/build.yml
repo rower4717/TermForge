@@ -13,14 +13,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pyinstaller==6.11.1 paramiko==3.5.1 pyte==0.8.2 pillow==11.1.0
+      - run: python -m pip install pyinstaller==6.11.1 paramiko==3.5.1 pyte==0.8.2 pillow==11.1.0 pywinpty==2.0.15
       - run: python -m unittest -v
       - run: python app_icon.py
       - name: Build executables
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed --icon termforge.ico --add-data "termforge.ico;." --name TermForge launcher.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --icon termforge.ico --add-data "termforge.ico;." --name TermForge-App demo_app.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --icon termforge.ico --add-data "termforge.ico;." --collect-all winpty --name TermForge-App demo_app.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Smoke test packaged application
         shell: pwsh
@@ -35,8 +35,8 @@ jobs:
           Compress-Archive -Path dist/TermForge.exe, README.md -DestinationPath release/TermForge-windows-x64.zip
           Copy-Item dist/TermForge-App.exe payload/
           New-Item -ItemType File payload/live-ssh-v1 | Out-Null
-          '{"version":"0.17.34","entry":"TermForge-App.exe","protocol":1}' | Set-Content -Encoding utf8NoBOM payload/manifest.json
-          $zip = "release/TermForge-App-0.17.34-windows-x64.zip"
+          '{"version":"0.17.35","entry":"TermForge-App.exe","protocol":1}' | Set-Content -Encoding utf8NoBOM payload/manifest.json
+          $zip = "release/TermForge-App-0.17.35-windows-x64.zip"
           Compress-Archive -Path payload/* -DestinationPath $zip
           (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii "$zip.sha256"
       - uses: actions/upload-artifact@v4
@@ -48,10 +48,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release view v0.17.34 *> $null
+          gh release view v0.17.35 *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host "Release already exists"; exit 0 }
-          git tag v0.17.34 ${{ github.sha }}
-          git push origin refs/tags/v0.17.34
+          git tag v0.17.35 ${{ github.sha }}
+          git push origin refs/tags/v0.17.35
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release create v0.17.34 --latest --verify-tag --target ${{ github.sha }} --title "TermForge — rama 1.2.1, płótno 0.17.34" --notes "Dyskretna zębatka bez tła przycisku i połączenie aktywnej zakładki z belką sesji." release/TermForge-windows-x64.zip release/TermForge-App-0.17.34-windows-x64.zip release/TermForge-App-0.17.34-windows-x64.zip.sha256
+          gh release create v0.17.35 --latest --verify-tag --target ${{ github.sha }} --title "TermForge — rama 1.2.1, płótno 0.17.35" --notes "Lokalny Windows PowerShell i PowerShell 7 w niezależnych zakładkach." release/TermForge-windows-x64.zip release/TermForge-App-0.17.35-windows-x64.zip release/TermForge-App-0.17.35-windows-x64.zip.sha256
           exit $LASTEXITCODE

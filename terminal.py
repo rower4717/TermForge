@@ -23,9 +23,10 @@ from file_manager import FileManager
 from file_context import directory, filename_at, resolve
 
 class Terminal(ttk.Frame):
-    def __init__(self,parent,data,row,password,open_editor,settings,existing=None):
+    def __init__(self,parent,data,row,password,open_editor,settings,existing=None,local=None):
         super().__init__(parent)
         self.row,self.open_editor=row,open_editor
+        self.local=local is not None
         self.screen=pyte.HistoryScreen(100,30,history=2000)
         self.stream=pyte.Stream(self.screen)
         self.decoder=codecs.getincrementaldecoder("utf-8")("replace")
@@ -50,7 +51,7 @@ class Terminal(ttk.Frame):
         bar=ttk.Frame(self)
         bar.pack(fill="x")
         self.status=tk.StringVar(value="Łączenie…")
-        self.activity=tk.StringVar(value="Nawiązywanie połączenia SSH")
+        self.activity=tk.StringVar(value="Uruchamianie PowerShell" if self.local else "Nawiązywanie połączenia SSH")
         self.rx=0
         self.tx=0
         self.idle_job=None
@@ -59,7 +60,7 @@ class Terminal(ttk.Frame):
         self.command_bar.pack(side="left",fill="x",expand=True)
         self.command_widgets=[]
         self.refresh_commands()
-        ttk.Button(bar,text="Edytuj plik",style="Terminal.TButton",command=self.edit).pack(side="right",padx=(4,4),pady=3)
+        if not self.local:ttk.Button(bar,text="Edytuj plik",style="Terminal.TButton",command=self.edit).pack(side="right",padx=(4,4),pady=3)
         self.files_view=None
         self.view_mode=tk.StringVar(value="terminal")
         self.terminal_border=tk.Frame(self,borderwidth=0,padx=5,pady=5)
@@ -78,14 +79,15 @@ class Terminal(ttk.Frame):
         self.text.bind("<B1-Motion>",self.selection_drag)
         self.text.bind("<ButtonRelease-1>",self.selection_end)
         self.text.bind("<Button-3>",self.context_menu)
-        self.conn=existing or RemoteConnection.launch(data,row,password,settings.get("auto_reconnect",True))
+        self.conn=local or existing or RemoteConnection.launch(data,row,password,settings.get("auto_reconnect",True))
         monitor=options(row)
         self.ping_monitor=PingMonitor(row["host"],monitor["ping_interval"]) if monitor["ping_enabled"] else None
         self.keepalive_actual=self.conn.info.get("keepalive_interval")
         self.auto_reconnect=tk.BooleanVar(value=self.conn.info.get("auto",False))
-        ttk.Checkbutton(bar,text="Autołączenie",variable=self.auto_reconnect,command=self.toggle_reconnect).pack(side="right")
-        ttk.Radiobutton(bar,text="Pliki",variable=self.view_mode,value="files",command=self.switch_view).pack(side="right")
-        ttk.Radiobutton(bar,text="Terminal",variable=self.view_mode,value="terminal",command=self.switch_view).pack(side="right")
+        if not self.local:
+            ttk.Checkbutton(bar,text="Autołączenie",variable=self.auto_reconnect,command=self.toggle_reconnect).pack(side="right")
+            ttk.Radiobutton(bar,text="Pliki",variable=self.view_mode,value="files",command=self.switch_view).pack(side="right")
+            ttk.Radiobutton(bar,text="Terminal",variable=self.view_mode,value="terminal",command=self.switch_view).pack(side="right")
         self.log=Log(data,"gui",self.conn.descriptor.stem)
         self.last_poll=clock()
         self.replaying=existing is not None
@@ -93,6 +95,7 @@ class Terminal(ttk.Frame):
         self.log.emit("attach",replay=self.replaying)
         self.after(poll_delay(self.conn.events),self.poll)
     def monitor_status(self):
+        if self.local:return "Lokalny PowerShell"
         ping=self.ping_monitor.result if self.ping_monitor else "Wył."
         if self.keepalive_actual is None:ka="stary silnik (10 s)"
         elif not self.keepalive_actual:ka="Wył."
@@ -151,7 +154,7 @@ class Terminal(ttk.Frame):
     def refresh_commands(self):
         for widget in self.command_bar.winfo_children():widget.destroy()
         self.command_widgets=[]
-        items=configured(self.settings)
+        items=[{"label":"Wyczyść","command":"Clear-Host","enter":True}] if self.local else configured(self.settings)
         for item in items[:6]:
             b=ttk.Button(self.command_bar,text=item["label"],style="Terminal.TButton",command=lambda item=item:self.insert_command(command_text(item)),state="normal" if self.connected else "disabled")
             b.pack(side="left",padx=4,pady=3)
@@ -214,7 +217,7 @@ class Terminal(ttk.Frame):
                 self.cwd=None
                 self.decoder.reset()
                 self.note_activity("Połączono")
-                self.status.set("Połączono: "+self.row["host"])
+                self.status.set("PowerShell — gotowy" if self.local else "Połączono: "+self.row["host"])
                 if not self.replaying:self.resize()
                 self.text.focus_set()
             elif kind in ("error","fatal"):
@@ -367,7 +370,7 @@ class Terminal(ttk.Frame):
             self.conn.send(raw)
             self.log.emit("send_end",ms=elapsed(start),**counts(raw))
             self.tx+=len(raw)
-            self.note_activity("Wysłano dane do serwera")
+            self.note_activity("Wysłano dane do PowerShell" if self.local else "Wysłano dane do serwera")
         except Exception as e:
             self.status.set(str(e))
             self.activity.set("Błąd wysyłania")
@@ -404,7 +407,7 @@ class Terminal(ttk.Frame):
         menu=tk.Menu(self,tearoff=False)
         menu.add_command(label="Kopiuj",command=lambda:self.copy_to_clipboard(self.selected_text() or name or ""),state="normal" if self.selection or name else "disabled")
         menu.add_command(label="Wklej",command=lambda:self.paste_text(self.clipboard_text() or ""),state="normal" if self.connected else "disabled")
-        menu.add_command(label="Edytuj",command=lambda:self.edit_name(name),state="normal" if name and self.connected else "disabled")
+        if not self.local:menu.add_command(label="Edytuj",command=lambda:self.edit_name(name),state="normal" if name and self.connected else "disabled")
         try:menu.tk_popup(event.x_root,event.y_root)
         finally:menu.grab_release()
         return "break"
