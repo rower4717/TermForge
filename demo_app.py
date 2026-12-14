@@ -82,12 +82,14 @@ def self_test():
         probe.session_banner.destroy()
         probe.terminal_border.destroy()
         apply_theme(root,"Ciemny")
+        assert "TF.TButton.Dark.surface" in ttk.Style(root).element_names()
         book=CloseNotebook(root)
         tab=ttk.Frame(book)
         book.add(tab,text="test")
         book.closable(tab,lambda:None)
         book.set_color(tab,"#3498db")
         assert book.pages[str(tab)]["title"].cget("background")=="#3498db"
+        assert int(book.pages[str(tab)]["frame"].cget("highlightthickness"))==0
         second=ttk.Frame(book)
         book.add(second,text="second")
         book.set_color(second,"#e67e22")

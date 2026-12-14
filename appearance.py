@@ -1,5 +1,7 @@
 import tkinter as tk
 from tkinter import ttk
+from rounded_controls import rounded,install_buttons
+from PIL import ImageTk
 
 def dark_mode(mode):
     if mode=="Ciemny":return True
@@ -73,6 +75,7 @@ def apply_theme(root,mode):
     for name in ("TButton","TNotebook.Tab","TCombobox","TSpinbox","TEntry"):
         style.configure(name,background=button,foreground=fg,fieldbackground=field)
         style.map(name,background=[("active",button),("selected",field)],foreground=[("disabled","#888888"),("!disabled",fg)],fieldbackground=[("readonly",field)])
+    install_buttons(root,style,dark)
     style.configure("Treeview",background=field,fieldbackground=field,foreground=fg)
     style.map("Treeview",background=[("selected","#365e80")],foreground=[("selected","#ffffff")])
     style.configure("Treeview.Heading",background=button,foreground=fg)
@@ -118,11 +121,13 @@ class CloseNotebook(ttk.Frame):
     def add(self,child,*,text):
         key=str(child)
         if key in self.pages:raise ValueError("Duplicate tab")
-        frame=tk.Frame(self.headers,borderwidth=0,highlightthickness=2)
-        frame.pack(side="left",padx=(0,2),fill="y")
-        title=tk.Label(frame,text=text,padx=10,pady=5,borderwidth=0)
-        title.pack(side="left",fill="both",expand=True)
-        page=dict(child=child,frame=frame,title=title,text=text,color=None,close=None,button=None)
+        frame=tk.Canvas(self.headers,borderwidth=0,highlightthickness=0,height=30,width=60)
+        frame.pack(side="left",padx=(0,3),pady=(2,2),fill="y")
+        art=frame.create_image(0,0,anchor="nw")
+        title=tk.Label(frame,text=text,padx=8,pady=4,borderwidth=0)
+        title_window=frame.create_window(5,0,anchor="nw",window=title)
+        page=dict(child=child,frame=frame,title=title,text=text,color=None,close=None,button=None,art=art,title_window=title_window)
+        frame.bind("<Configure>",lambda e,k=key:self._draw_tab(k),add="+")
         self.pages[key]=page
         for widget in (frame,title):
             widget.bind("<Button-1>",lambda e,k=key:self.select(k))
@@ -133,7 +138,7 @@ class CloseNotebook(ttk.Frame):
         key=str(child);page=self.pages[key]
         page["close"]=callback
         button=tk.Label(page["frame"],text="×",padx=7,pady=5,borderwidth=0,cursor="hand2")
-        button.pack(side="right",fill="y")
+        page["button_window"]=page["frame"].create_window(0,0,anchor="nw",window=button)
         button.bind("<Button-1>",lambda e:callback())
         button.bind("<MouseWheel>",self._wheel)
         page["button"]=button
@@ -160,11 +165,29 @@ class CloseNotebook(ttk.Frame):
             fg=contrast_text(bg)
         elif active:
             bg="#505660" if dark else "#d2e6f8"
-        border=bg if active else surface
-        page["frame"].configure(background=bg,highlightbackground=border,highlightcolor=border)
+        page["frame"].configure(background=surface)
+        page["fill"]=bg
         for widget in (page["title"],page["button"]):
             if widget is not None:widget.configure(background=bg,foreground=fg)
         page["title"].configure(font=("Segoe UI",10,"bold" if active else "normal"))
+        title=page["title"];button=page["button"]
+        width=title.winfo_reqwidth()+10+(button.winfo_reqwidth() if button else 0)
+        height=max(title.winfo_reqheight(),button.winfo_reqheight() if button else 0)+4
+        page["frame"].configure(width=width,height=height)
+        self._draw_tab(key)
+    def _draw_tab(self,key):
+        if key not in self.pages:return
+        page=self.pages[key];frame=page["frame"]
+        if "fill" not in page:return
+        width,height=frame.winfo_width(),frame.winfo_height()
+        if min(width,height)<2:return
+        page["image"]=ImageTk.PhotoImage(rounded(width,height,page["fill"]),master=frame)
+        frame.itemconfigure(page["art"],image=page["image"])
+        title=page["title"]
+        frame.coords(page["title_window"],5,max(2,(height-title.winfo_reqheight())//2))
+        if page["button"]:
+            button=page["button"]
+            frame.coords(page["button_window"],width-button.winfo_reqwidth()-5,max(2,(height-button.winfo_reqheight())//2))
     def refresh_theme(self):
         bg=ttk.Style(self).lookup(".","background") or "#f0f0f0"
         self.strip.configure(background=bg)
