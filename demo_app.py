@@ -1,3 +1,4 @@
+from terminal_colors import DEFAULT_COLORS,reset_colors
 """TermForge desktop application."""
 import os
 import sys
@@ -422,12 +423,27 @@ def main():
     ttk.Button(global_box,text="Zastosuj do wszystkich",command=apply_global_font).pack(side="left")
     ttk.Label(appearance,text="Zastępuje wcześniejsze indywidualne rozmiary IP. Można je ponownie zmienić w terminalach.",wraplength=620).pack(anchor="w")
     def color(key):
-        defaults={"background":"#101010","prompt_color":"#75d780","command_color":"#ffffff","output_color":settings.get("foreground","#a9d2fa")}
-        value=colorchooser.askcolor(settings.get(key,defaults.get(key,"#ffffff")),parent=root)[1]
+        value=colorchooser.askcolor(settings.get(key,DEFAULT_COLORS[key]),parent=root)[1]
         if value:settings[key]=value
-    ttk.Button(appearance,text="Kolor tła",command=lambda:color("background")).pack(anchor="w")
-    for label,key in (("Kolor promptu","prompt_color"),("Kolor polecenia","command_color"),("Kolor wyniku","output_color")):
-        ttk.Button(appearance,text=label,command=lambda k=key:color(k)).pack(anchor="w")
+    def apply_terminal_colors():
+        for term in active:
+            term.text.configure(background=settings.get("background",DEFAULT_COLORS["background"]),foreground=settings.get("foreground",DEFAULT_COLORS["foreground"]))
+            term.render()
+    def restore_colors():
+        if not messagebox.askyesno("Kolory terminala","Przywrócić domyślne kolory terminala? Pozostałe ustawienia pozostaną bez zmian.",parent=root):return
+        try:
+            updated=reset_colors(settings)
+            # Save only the color reset; retain all other previously saved preferences.
+            stored=json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
+            atomic_json(settings_path,reset_colors(stored))
+            settings.update(updated)
+            apply_terminal_colors()
+        except Exception as e:messagebox.showerror("Kolory terminala",str(e),parent=root)
+    color_row=ttk.Frame(appearance)
+    color_row.pack(anchor="w",fill="x",pady=(4,4))
+    for label,key in (("Kolor tła","background"),("Kolor promptu","prompt_color"),("Kolor polecenia","command_color"),("Kolor wyniku","output_color")):
+        ttk.Button(color_row,text=label,command=lambda k=key:color(k)).pack(side="left",padx=(0,5))
+    ttk.Button(appearance,text="Przywróć domyślne kolory",command=restore_colors).pack(anchor="w",pady=(0,6))
     switches={}
     for k in ("ctrl_c","ctrl_v","ctrl_a","ctrl_f"):
         switches[k]=tk.BooleanVar(value=k not in settings.get("disabled",[]))
@@ -450,6 +466,7 @@ def main():
             for term in active:
                 term.text.configure(background=settings.get("background","#101010"))
                 term.apply_font(font_size(settings,term.font_key))
+            apply_terminal_colors()
         except Exception as e:messagebox.showerror("Ustawienia",str(e))
     ttk.Button(appearance,text="Zapisz ustawienia",command=save_settings).pack(anchor="w")
     def close():
