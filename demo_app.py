@@ -92,9 +92,12 @@ def self_test():
         tab=ttk.Frame(book)
         book.add(tab,text="test")
         book.closable(tab,lambda:None)
+        tab.session_banner=True
         book.set_color(tab,"#3498db")
         assert book.pages[str(tab)]["title"].cget("background")=="#3498db"
         assert int(book.pages[str(tab)]["frame"].cget("highlightthickness"))==0
+        assert book.pages[str(tab)]["joined"]
+        assert rounded(32,32,"#3498db",join_bottom=True).getpixel((0,31))==(52,152,219,255)
         second=ttk.Frame(book)
         book.add(second,text="second")
         book.set_color(second,"#e67e22")
@@ -102,6 +105,7 @@ def self_test():
         assert book.select()==str(second)
         assert book.pages[str(second)]["title"].cget("background")=="#e67e22"
         assert book.pages[str(tab)]["title"].cget("background")!="#3498db"
+        assert not book.pages[str(tab)]["joined"]
         book.select(tab)
         assert book.pages[str(tab)]["title"].cget("background")=="#3498db"
         assert book.pages[str(second)]["title"].cget("background")!="#e67e22"

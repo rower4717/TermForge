@@ -2,10 +2,13 @@
 import tkinter as tk
 from PIL import Image,ImageDraw,ImageTk
 
-def rounded(width,height,color,radius=6,background=None):
+def rounded(width,height,color,radius=6,background=None,join_bottom=False):
     scale=3
     im=Image.new("RGBA",(width*scale,height*scale),background or (0,0,0,0))
-    ImageDraw.Draw(im).rounded_rectangle((0,0,width*scale-1,height*scale-1),radius=radius*scale,fill=color)
+    draw=ImageDraw.Draw(im)
+    draw.rounded_rectangle((0,0,width*scale-1,height*scale-1),radius=radius*scale,fill=color)
+    if join_bottom:
+        draw.rectangle((0,max(0,(height-radius)*scale),width*scale-1,height*scale-1),fill=color)
     return im.resize((width,height),Image.Resampling.LANCZOS)
 
 def install_buttons(root,style,dark):

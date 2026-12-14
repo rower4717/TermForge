@@ -114,7 +114,7 @@ class CloseNotebook(ttk.Frame):
     def _layout(self,event=None):
         self.strip.configure(scrollregion=self.strip.bbox("all"),height=max(30,self.headers.winfo_reqheight()))
         if self.headers.winfo_reqwidth()>self.strip.winfo_width():
-            if not self.scroll.winfo_manager():self.scroll.pack(side="top",fill="x",after=self.strip)
+            if not self.scroll.winfo_manager():self.scroll.pack(side="top",fill="x",before=self.strip)
         elif self.scroll.winfo_manager():
             self.scroll.pack_forget()
             self.strip.xview_moveto(0)
@@ -167,13 +167,15 @@ class CloseNotebook(ttk.Frame):
             bg="#505660" if dark else "#d2e6f8"
         page["frame"].configure(background=surface)
         page["fill"]=bg
+        page["joined"]=active and bool(page["color"]) and hasattr(page["child"],"session_banner")
+        page["frame"].pack_configure(pady=(2,0) if page["joined"] else (2,2))
         for widget in (page["title"],page["button"]):
             if widget is not None:widget.configure(background=bg,foreground=fg)
         page["title"].configure(font=("Segoe UI",10,"bold" if active else "normal"))
         title=page["title"];button=page["button"]
         width=title.winfo_reqwidth()+10+(button.winfo_reqwidth() if button else 0)
         height=max(title.winfo_reqheight(),button.winfo_reqheight() if button else 0)+4
-        page["frame"].configure(width=width,height=height)
+        page["frame"].configure(width=width,height=height+(2 if page["joined"] else 0))
         self._draw_tab(key)
     def _draw_tab(self,key):
         if key not in self.pages:return
@@ -181,7 +183,7 @@ class CloseNotebook(ttk.Frame):
         if "fill" not in page:return
         width,height=frame.winfo_width(),frame.winfo_height()
         if min(width,height)<2:return
-        page["image"]=ImageTk.PhotoImage(rounded(width,height,page["fill"]),master=frame)
+        page["image"]=ImageTk.PhotoImage(rounded(width,height,page["fill"],join_bottom=page["joined"]),master=frame)
         frame.itemconfigure(page["art"],image=page["image"])
         title=page["title"]
         frame.coords(page["title_window"],5,max(2,(height-title.winfo_reqheight())//2))
