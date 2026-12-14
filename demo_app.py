@@ -83,6 +83,11 @@ def self_test():
         probe.terminal_border.destroy()
         apply_theme(root,"Ciemny")
         assert "TF.TButton.Dark.surface" in ttk.Style(root).element_names()
+        from rounded_controls import rounded
+        im=rounded(24,24,"#3c4043",background="#202124")
+        assert im.getpixel((0,0))[:3]==(32,33,36)
+        assert im.getpixel((12,12))[:3]==(60,64,67)
+        assert "TF.Terminal.TButton.Dark.surface" in ttk.Style(root).element_names()
         book=CloseNotebook(root)
         tab=ttk.Frame(book)
         book.add(tab,text="test")

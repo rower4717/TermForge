@@ -59,7 +59,7 @@ class Terminal(ttk.Frame):
         self.command_bar.pack(side="left",fill="x",expand=True)
         self.command_widgets=[]
         self.refresh_commands()
-        ttk.Button(bar,text="Edytuj plik",command=self.edit).pack(side="right")
+        ttk.Button(bar,text="Edytuj plik",style="Terminal.TButton",command=self.edit).pack(side="right",padx=(4,4),pady=3)
         self.files_view=None
         self.view_mode=tk.StringVar(value="terminal")
         self.terminal_border=tk.Frame(self,borderwidth=0,padx=5,pady=5)
@@ -153,15 +153,15 @@ class Terminal(ttk.Frame):
         self.command_widgets=[]
         items=configured(self.settings)
         for item in items[:6]:
-            b=ttk.Button(self.command_bar,text=item["label"],command=lambda item=item:self.insert_command(command_text(item)),state="normal" if self.connected else "disabled")
-            b.pack(side="left",padx=2)
+            b=ttk.Button(self.command_bar,text=item["label"],style="Terminal.TButton",command=lambda item=item:self.insert_command(command_text(item)),state="normal" if self.connected else "disabled")
+            b.pack(side="left",padx=4,pady=3)
             self.command_widgets.append(b)
         if len(items)>6:
-            more=ttk.Menubutton(self.command_bar,text="Więcej",state="normal" if self.connected else "disabled")
+            more=ttk.Menubutton(self.command_bar,text="Więcej",style="Terminal.TMenubutton",state="normal" if self.connected else "disabled")
             menu=tk.Menu(more,tearoff=False)
             for item in items[6:]:menu.add_command(label=item["label"],command=lambda cmd=item["command"]:self.insert_command(cmd))
             more.configure(menu=menu)
-            more.pack(side="left",padx=2)
+            more.pack(side="left",padx=4,pady=3)
             self.command_widgets.append(more)
     def insert_command(self,command):
         if self.connected and not getattr(self,"replaying",False):
