@@ -160,7 +160,7 @@ class CloseNotebook(ttk.Frame):
             fg=contrast_text(bg)
         elif active:
             bg="#505660" if dark else "#d2e6f8"
-        border=("#ffffff" if dark else "#174d78") if active else surface
+        border=bg if active else surface
         page["frame"].configure(background=bg,highlightbackground=border,highlightcolor=border)
         for widget in (page["title"],page["button"]):
             if widget is not None:widget.configure(background=bg,foreground=fg)

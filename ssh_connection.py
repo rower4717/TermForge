@@ -25,6 +25,7 @@ class Connection:
         self.client = paramiko.SSHClient()
         self.channel = None
         self.log=None
+        self.keepalive_interval=30
         self.events = queue.Queue()
         self.closed = threading.Event()
     def connect(self, host, port, user, password, cols=80, rows=24):
@@ -41,7 +42,7 @@ class Connection:
                 if self.closed.is_set():
                     return
                 self.events.put(("activity","Otwieranie terminala zdalnego"))
-                self.client.get_transport().set_keepalive(10)
+                self.client.get_transport().set_keepalive(self.keepalive_interval)
                 self.channel = self.client.invoke_shell(term="xterm-256color",width=cols,height=rows)
                 self.events.put(("connected", None))
                 while not self.closed.is_set():

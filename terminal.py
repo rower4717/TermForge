@@ -18,6 +18,7 @@ from terminal_colors import fallback
 from session_colors import contrast_text,host_key
 from frame_core import atomic_json
 from terminal_font import font_size
+from connection_monitor import options,PingMonitor
 from file_manager import FileManager
 from file_context import directory, filename_at, resolve
 
@@ -78,6 +79,9 @@ class Terminal(ttk.Frame):
         self.text.bind("<ButtonRelease-1>",self.selection_end)
         self.text.bind("<Button-3>",self.context_menu)
         self.conn=existing or RemoteConnection.launch(data,row,password,settings.get("auto_reconnect",True))
+        monitor=options(row)
+        self.ping_monitor=PingMonitor(row["host"],monitor["ping_interval"]) if monitor["ping_enabled"] else None
+        self.keepalive_actual=self.conn.info.get("keepalive_interval")
         self.auto_reconnect=tk.BooleanVar(value=self.conn.info.get("auto",False))
         ttk.Checkbutton(bar,text="Autołączenie",variable=self.auto_reconnect,command=self.toggle_reconnect).pack(side="right")
         ttk.Radiobutton(bar,text="Pliki",variable=self.view_mode,value="files",command=self.switch_view).pack(side="right")
@@ -88,6 +92,13 @@ class Terminal(ttk.Frame):
         self.conn.start_poll(self.ask_host)
         self.log.emit("attach",replay=self.replaying)
         self.after(poll_delay(self.conn.events),self.poll)
+    def monitor_status(self):
+        ping=self.ping_monitor.result if self.ping_monitor else "Wył."
+        if self.keepalive_actual is None:ka="stary silnik (10 s)"
+        elif not self.keepalive_actual:ka="Wył."
+        elif not self.connected:ka=f"oczekuje ({self.keepalive_actual} s)"
+        else:ka=f"Wł. ({self.keepalive_actual} s)"
+        return f"Ping: {ping} | Keep Alive: {ka}"
     def switch_view(self):
         if self.view_mode.get()=="files":
             if not self.connected:
@@ -416,10 +427,12 @@ class Terminal(ttk.Frame):
                 if p.startswith("/"):self.open_editor(self,p)
                 else:messagebox.showerror("Edytor","Podaj ścieżkę bezwzględną.",parent=self)
     def detach(self):
+        if self.ping_monitor:self.ping_monitor.close()
         if self.files_view:self.files_view.dispose()
         self.alive=False
         self.conn.detach()
     def close(self):
+        if self.ping_monitor:self.ping_monitor.close()
         if self.files_view:self.files_view.dispose()
         self.alive=False
         self.conn.close()

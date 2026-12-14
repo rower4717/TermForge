@@ -2,6 +2,8 @@
 import tkinter as tk
 from tkinter import ttk
 from session_colors import contrast_text
+from connection_monitor import options,INTERVALS,ping_host
+import threading,queue
 from PIL import Image,ImageDraw,ImageTk
 
 def rounded_image(width,height,radius,fill,border=None):
@@ -152,6 +154,9 @@ class ConnectionForm(RoundedPanel):
     def __init__(self,parent,fields,remember,connect,save,delete,new):
         super().__init__(parent,width=400,height=1)
         self.fields=fields
+        self.monitor={k:(tk.BooleanVar(value=v) if isinstance(v,bool) else tk.IntVar(value=v)) for k,v in options({}).items()}
+        self.ping_results=queue.Queue()
+        self.ping_busy=False
         self.content=ttk.Frame(self,style="SessionForm.TFrame",padding=4)
         self.content_window=self.create_window(20,20,window=self.content,anchor="nw")
         self.measure=self.fit_content(self.content,self.content_window,20,20)
@@ -175,6 +180,17 @@ class ConnectionForm(RoundedPanel):
         ttk.Checkbutton(row,text="Zapamiętaj hasło",variable=remember,style="Session.TCheckbutton").pack(side="left")
         show=tk.BooleanVar(value=False)
         ttk.Checkbutton(row,text="Pokaż",variable=show,style="Session.TCheckbutton",command=lambda:self.password.configure(show="" if show.get() else "*")).pack(side="right")
+        ttk.Label(self.content,text="Podtrzymywanie połączenia",style="SessionLabel.TLabel",font=("Segoe UI",10,"bold")).pack(anchor="w",pady=(10,4))
+        for key,label in (("ping","Automatyczny ping IP"),("keepalive","SSH Keep Alive")):
+            line=ttk.Frame(self.content,style="SessionForm.TFrame");line.pack(fill="x",pady=2)
+            ttk.Checkbutton(line,text=label,variable=self.monitor[key+"_enabled"],style="Session.TCheckbutton").pack(side="left")
+            ttk.Label(line,text="s",style="SessionLabel.TLabel").pack(side="right")
+            ttk.Combobox(line,values=INTERVALS,textvariable=self.monitor[key+"_interval"],width=5,state="readonly").pack(side="right",padx=4)
+        line=ttk.Frame(self.content,style="SessionForm.TFrame");line.pack(fill="x",pady=3)
+        self.ping_status=tk.StringVar(value="")
+        self.ping_button=ttk.Button(line,text="Ping",style="SessionSecondary.TButton",command=self.manual_ping)
+        self.ping_button.pack(side="left")
+        ttk.Label(line,textvariable=self.ping_status,style="SessionHint.TLabel").pack(side="left",padx=8)
         ttk.Button(self.content,text="Połącz",style="SessionPrimary.TButton",command=connect).pack(fill="x",pady=(15,10))
         actions=ttk.Frame(self.content,style="SessionForm.TFrame");actions.pack(fill="x")
         ttk.Button(actions,text="Zapisz",style="SessionSecondary.TButton",command=save).pack(side="left")
@@ -183,6 +199,26 @@ class ConnectionForm(RoundedPanel):
         self.password.bind("<Return>",lambda e:connect())
         self.refresh_theme()
         self.measure()
+    def monitor_values(self):return options({k:v.get() for k,v in self.monitor.items()})
+    def load_monitor(self,row):
+        for k,v in options(row).items():self.monitor[k].set(v)
+        self.ping_status.set("")
+    def manual_ping(self):
+        if self.ping_busy:return
+        host=self.fields["host"].get().strip()
+        if not host:self.ping_status.set("Podaj adres");return
+        self.ping_busy=True
+        self.ping_button.configure(state="disabled")
+        self.ping_status.set("Sprawdzanie…")
+        def run():self.ping_results.put((host,ping_host(host)))
+        threading.Thread(target=run,daemon=True).start()
+        self.after(100,self.poll_ping)
+    def poll_ping(self):
+        try:host,result=self.ping_results.get_nowait()
+        except queue.Empty:self.after(100,self.poll_ping);return
+        self.ping_busy=False
+        self.ping_button.configure(state="normal")
+        if host==self.fields["host"].get().strip():self.ping_status.set(result)
     def refresh_theme(self):
         s=ttk.Style(self)
         dark=s.lookup(".","background")=="#202124"

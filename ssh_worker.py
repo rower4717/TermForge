@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from frame_core import atomic_json
 from sessions import crypt
 from reconnect import delay, should_retry
+from connection_monitor import keepalive_seconds
 from diagnostics import Log,clock,elapsed,counts
 
 def enc(b):return base64.b64encode(b).decode("ascii")
@@ -41,6 +42,7 @@ class Engine:
         self.due=None
         self.cols,self.rows=100,30
         self.conn=factory(data,self.ask)
+        self.conn.keepalive_interval=keepalive_seconds(self.row)
         if self.log:self.conn.log=self.log
         self.files={}
         self.conn.connect(row["host"],int(row["port"]),row["user"],password,100,30)
@@ -80,6 +82,7 @@ class Engine:
             if self.due is None or time.monotonic()<self.due or not self.auto or self.stop.is_set():return
             self.due=None;self.fatal=False;self.clean=False;self.state="connecting"
             self.conn=self.factory(self.data,self.ask)
+            self.conn.keepalive_interval=keepalive_seconds(self.row)
             if self.log:self.conn.log=self.log
             self.conn.connect(self.row["host"],int(self.row["port"]),self.row["user"],self.password,self.cols,self.rows)
     def execute(self,op,args):
@@ -92,7 +95,7 @@ class Engine:
                 elif self.state=="closed":self.schedule()
             return self.auto
         if op=="info":
-            with self.lock:return {"row":self.row,"state":self.state,"protocol":1,"auto":self.auto}
+            with self.lock:return {"row":self.row,"state":self.state,"protocol":1,"auto":self.auto,"keepalive_interval":keepalive_seconds(self.row)}
         if op=="answer":
             with self.lock:
                 self.answer=bool(args[0]);self.question=None;self.response.set()

@@ -202,6 +202,7 @@ def main():
         listing.select(key)
         for field in ("name","host","port","user"):fields[field].set(r[field])
         remember.set(bool(r.get("secret")))
+        right.load_monitor(r)
         try:fields["password"].set(sessions.password(r))
         except Exception as e:
             fields["password"].set("")
@@ -211,11 +212,12 @@ def main():
         selected=None
         listing.select(None)
         remember.set(True)
+        right.load_monitor({})
         for k,v in fields.items():v.set("22" if k=="port" else ("root" if k=="user" else ""))
     def save():
         nonlocal selected
         try:
-            selected=sessions.save(fields["name"].get() or fields["host"].get(),fields["host"].get(),fields["port"].get(),fields["user"].get(),fields["password"].get() if remember.get() else "",selected)
+            selected=sessions.save(fields["name"].get() or fields["host"].get(),fields["host"].get(),fields["port"].get(),fields["user"].get(),fields["password"].get() if remember.get() else "",selected,monitoring=right.monitor_values())
             reload()
         except Exception as e:messagebox.showerror("Sesja",str(e))
     def delete():
@@ -275,6 +277,7 @@ def main():
         try:
             row={k:fields[k].get().strip() for k in ("name","host","port","user")}
             row["port"]=int(row["port"])
+            row.update(right.monitor_values())
             if not row["host"] or not row["user"] or not 1<=row["port"]<=65535:raise ValueError("Uzupełnij adres, port i login.")
             attach_terminal(row,fields["password"].get())
         except Exception as e:messagebox.showerror("SSH",str(e))
@@ -311,7 +314,7 @@ def main():
         term=next((x for x in active if str(x)==current),None)
         if term:
             activity_status.set(term.activity.get())
-            transfer_status.set(f"↑ {term.tx/1024:.1f} KB   ↓ {term.rx/1024:.1f} KB")
+            transfer_status.set(term.monitor_status()+f"   |   ↑ {term.tx/1024:.1f} KB   ↓ {term.rx/1024:.1f} KB")
         else:
             activity_status.set("Edytor pliku" if any(str(x)==current for x in editors) else "Gotowy — aktywne sesje: "+str(len(active)))
             transfer_status.set("")

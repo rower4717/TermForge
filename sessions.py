@@ -6,6 +6,7 @@ import json
 import uuid
 from pathlib import Path
 from frame_core import atomic_json
+from connection_monitor import options
 
 class Blob(ctypes.Structure):
     _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
@@ -34,7 +35,7 @@ class Sessions:
         self.protect = protector
     def list(self):
         return json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else []
-    def save(self, name, host, port, user, password, sid=None):
+    def save(self, name, host, port, user, password, sid=None, monitoring=None):
         name, host, user = name.strip(), host.strip(), user.strip()
         port = int(port)
         if not name or not host or not user or not 1 <= port <= 65535:
@@ -45,6 +46,7 @@ class Sessions:
         rows = [r for r in self.list() if r["id"] != sid]
         rows.append(dict(id=sid,name=name,host=host,port=port,user=user,
                          secret=base64.b64encode(self.protect(password.encode())).decode() if password else ""))
+        rows[-1].update(options(monitoring or {}))
         atomic_json(self.path, rows)
         return sid
     def password(self, row):
