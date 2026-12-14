@@ -103,7 +103,7 @@ class CloseNotebook(ttk.Frame):
         self.settings_key=None
         self.settings_button=None
         self.strip=tk.Canvas(self.toolbar,height=32,highlightthickness=0,borderwidth=0)
-        self.strip.pack(side="left",fill="x",expand=True)
+        self.strip.pack(side="left",fill="both",expand=True)
         self.headers=tk.Frame(self.strip,borderwidth=0)
         self.window=self.strip.create_window(0,0,anchor="nw",window=self.headers)
         self.scroll=ttk.Scrollbar(self,orient="horizontal",command=self.strip.xview)
@@ -117,8 +117,8 @@ class CloseNotebook(ttk.Frame):
         if self.settings_key is not None or key in self.pages:raise ValueError("Duplicate settings page")
         self.settings_key=key
         self.pages[key]=dict(child=child,text="Ustawienia",close=None,frame=None)
-        self.settings_button=ttk.Button(self.toolbar,text="⚙",style="SettingsGear.TButton",command=lambda:self.select(key),takefocus=True)
-        self.settings_button.pack(side="right",padx=(5,4),pady=2)
+        self.settings_button=ttk.Button(self.toolbar,text="⚙",width=2,style="SettingsGear.TButton",command=lambda:self.select(key),takefocus=True)
+        self.settings_button.pack(side="right",padx=(5,6),before=self.strip)
         self._paint_gear()
     def _paint_gear(self):
         if self.settings_button is None:return
@@ -127,13 +127,18 @@ class CloseNotebook(ttk.Frame):
         dark=bg=="#202124"
         active=self.current==self.settings_key
         fg=("#eeeeee" if active else "#aab4c2") if dark else ("#174d78" if active else "#59636f")
-        style.configure("SettingsGear.TButton",font=("Segoe UI Symbol",15),padding=(6,0),foreground=fg)
-        style.map("SettingsGear.TButton",foreground=[("active","#ffffff" if dark else "#174d78"),("!disabled",fg)])
+        style.layout("SettingsGear.TButton",[("Button.label",{"sticky":"nsew"})])
+        style.configure("SettingsGear.TButton",font=("Segoe UI Symbol",12),padding=0,foreground=fg,background=bg,anchor="center",borderwidth=0)
+        style.map("SettingsGear.TButton",background=[("!disabled",bg)],foreground=[("active","#ffffff" if dark else "#174d78"),("focus","#8ed0ff" if dark else "#145a8d"),("!disabled",fg)])
     def _wheel(self,event):
         self.strip.xview_scroll(-1 if event.delta>0 else 1,"units")
         return "break"
     def _layout(self,event=None):
-        self.strip.configure(scrollregion=self.strip.bbox("all"),height=max(30,self.headers.winfo_reqheight()))
+        height=max(30,self.headers.winfo_reqheight(),self.settings_button.winfo_reqheight() if self.settings_button else 0)
+        if int(self.strip.cget("height"))!=height:self.strip.configure(height=height)
+        if int(float(self.strip.itemcget(self.window,"height")))!=self.strip.winfo_height():
+            self.strip.itemconfigure(self.window,height=self.strip.winfo_height())
+        self.strip.configure(scrollregion=self.strip.bbox("all"))
         if self.headers.winfo_reqwidth()>self.strip.winfo_width():
             if not self.scroll.winfo_manager():self.scroll.pack(side="top",fill="x",before=self.toolbar)
         elif self.scroll.winfo_manager():

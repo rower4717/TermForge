@@ -117,6 +117,8 @@ def self_test():
         prefs=ttk.Frame(book)
         book.add_settings(prefs)
         assert str(prefs) not in book.tabs()
+        assert int(book.settings_button.cget("width"))==2
+        assert ttk.Style(root).layout("SettingsGear.TButton")[0][0]=="Button.label"
         book.settings_button.invoke()
         assert book.select()==str(prefs)
         book.select(tab)
