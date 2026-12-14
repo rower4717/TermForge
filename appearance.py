@@ -98,8 +98,12 @@ class CloseNotebook(ttk.Frame):
         super().__init__(parent)
         self.pages={}
         self.current=""
-        self.strip=tk.Canvas(self,height=32,highlightthickness=0,borderwidth=0)
-        self.strip.pack(side="top",fill="x")
+        self.toolbar=ttk.Frame(self)
+        self.toolbar.pack(side="top",fill="x")
+        self.settings_key=None
+        self.settings_button=None
+        self.strip=tk.Canvas(self.toolbar,height=32,highlightthickness=0,borderwidth=0)
+        self.strip.pack(side="left",fill="x",expand=True)
         self.headers=tk.Frame(self.strip,borderwidth=0)
         self.window=self.strip.create_window(0,0,anchor="nw",window=self.headers)
         self.scroll=ttk.Scrollbar(self,orient="horizontal",command=self.strip.xview)
@@ -108,13 +112,30 @@ class CloseNotebook(ttk.Frame):
         self.strip.bind("<Configure>",self._layout)
         self.strip.bind("<MouseWheel>",self._wheel)
         self.refresh_theme()
+    def add_settings(self,child):
+        key=str(child)
+        if self.settings_key is not None or key in self.pages:raise ValueError("Duplicate settings page")
+        self.settings_key=key
+        self.pages[key]=dict(child=child,text="Ustawienia",close=None,frame=None)
+        self.settings_button=ttk.Button(self.toolbar,text="⚙",style="SettingsGear.TButton",command=lambda:self.select(key),takefocus=True)
+        self.settings_button.pack(side="right",padx=(5,4),pady=2)
+        self._paint_gear()
+    def _paint_gear(self):
+        if self.settings_button is None:return
+        style=ttk.Style(self)
+        bg=style.lookup(".","background") or "#f0f0f0"
+        dark=bg=="#202124"
+        active=self.current==self.settings_key
+        fg=("#eeeeee" if active else "#aab4c2") if dark else ("#174d78" if active else "#59636f")
+        style.configure("SettingsGear.TButton",font=("Segoe UI Symbol",15),padding=(6,0),foreground=fg)
+        style.map("SettingsGear.TButton",foreground=[("active","#ffffff" if dark else "#174d78"),("!disabled",fg)])
     def _wheel(self,event):
         self.strip.xview_scroll(-1 if event.delta>0 else 1,"units")
         return "break"
     def _layout(self,event=None):
         self.strip.configure(scrollregion=self.strip.bbox("all"),height=max(30,self.headers.winfo_reqheight()))
         if self.headers.winfo_reqwidth()>self.strip.winfo_width():
-            if not self.scroll.winfo_manager():self.scroll.pack(side="top",fill="x",before=self.strip)
+            if not self.scroll.winfo_manager():self.scroll.pack(side="top",fill="x",before=self.toolbar)
         elif self.scroll.winfo_manager():
             self.scroll.pack_forget()
             self.strip.xview_moveto(0)
@@ -148,6 +169,9 @@ class CloseNotebook(ttk.Frame):
         self.pages[key]["color"]=color
         self._paint(key)
     def _paint(self,key):
+        if key==self.settings_key:
+            self._paint_gear()
+            return
         page=self.pages[key]
         style=ttk.Style(self)
         active=key==self.current
@@ -195,7 +219,7 @@ class CloseNotebook(ttk.Frame):
         self.strip.configure(background=bg)
         self.headers.configure(background=bg)
         for key in self.pages:self._paint(key)
-    def tabs(self):return tuple(self.pages)
+    def tabs(self):return tuple(k for k in self.pages if k!=self.settings_key)
     def tab(self,child,option):
         page=self.pages[str(child)]
         if option=="text":return page["text"]+("   ×" if page["close"] else "")
@@ -212,6 +236,9 @@ class CloseNotebook(ttk.Frame):
         self._paint(key)
         self.update_idletasks()
         frame=self.pages[key]["frame"]
+        if frame is None:
+            self.event_generate("<<NotebookTabChanged>>")
+            return
         total=max(1,self.headers.winfo_width())
         left=self.strip.canvasx(0)
         right=left+self.strip.winfo_width()
@@ -221,12 +248,13 @@ class CloseNotebook(ttk.Frame):
         self.event_generate("<<NotebookTabChanged>>")
     def forget(self,child):
         key=str(child)
-        keys=list(self.pages)
+        if key==self.settings_key:raise ValueError("Settings page cannot be closed")
+        keys=list(self.tabs())
         idx=keys.index(key)
         page=self.pages.pop(key)
         page["child"].pack_forget()
         page["frame"].destroy()
         if self.current==key:
             self.current=""
-            remaining=list(self.pages)
+            remaining=list(self.tabs())
             if remaining:self.select(remaining[min(idx,len(remaining)-1)])
