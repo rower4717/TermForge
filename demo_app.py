@@ -93,6 +93,12 @@ def self_test():
         book.set_color(second,"#e67e22")
         book.select(second)
         assert book.select()==str(second)
+        assert book.pages[str(second)]["title"].cget("background")=="#e67e22"
+        assert book.pages[str(tab)]["title"].cget("background")!="#3498db"
+        book.select(tab)
+        assert book.pages[str(tab)]["title"].cget("background")=="#3498db"
+        assert book.pages[str(second)]["title"].cget("background")!="#e67e22"
+        book.select(second)
         book.forget(second)
         assert book.select()==str(tab)
         assert book.tab(tab,"text").endswith("×")

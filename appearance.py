@@ -145,15 +145,26 @@ class CloseNotebook(ttk.Frame):
     def _paint(self,key):
         page=self.pages[key]
         style=ttk.Style(self)
+        active=key==self.current
+        surface=style.lookup(".","background") or "#f0f0f0"
+        dark=surface=="#202124"
         bg=page["color"] or style.lookup("TButton","background") or "#e5e5e5"
         fg=style.lookup(".","foreground") or "#202124"
         if page["color"]:
             from session_colors import contrast_text
+            if not active:
+                # Preserve the host hue but mute inactive tabs.
+                rgb=[int(bg[i:i+2],16) for i in (1,3,5)]
+                base=[int(surface[i:i+2],16) for i in (1,3,5)]
+                bg="#%02x%02x%02x"%tuple(round(.42*c+.58*b) for c,b in zip(rgb,base))
             fg=contrast_text(bg)
-        border=fg if key==self.current else bg
+        elif active:
+            bg="#505660" if dark else "#d2e6f8"
+        border=("#ffffff" if dark else "#174d78") if active else surface
         page["frame"].configure(background=bg,highlightbackground=border,highlightcolor=border)
         for widget in (page["title"],page["button"]):
             if widget is not None:widget.configure(background=bg,foreground=fg)
+        page["title"].configure(font=("Segoe UI",10,"bold" if active else "normal"))
     def refresh_theme(self):
         bg=ttk.Style(self).lookup(".","background") or "#f0f0f0"
         self.strip.configure(background=bg)
