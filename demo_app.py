@@ -52,6 +52,11 @@ def self_test():
         probe.text=tk.Text(root,exportselection=False)
         probe.text.insert("1.0","abc     \\nxyz     \\n        ".replace("\\n","\n"))
         probe.text.configure(state="disabled")
+        from terminal_stream import Transcript
+        probe.transcript=Transcript()
+        probe.transcript_failed=True
+        probe.response_start=0
+        probe.full_selection=None
         probe.selection=[]
         probe.selecting=False
         probe.pending_render=False
@@ -75,6 +80,14 @@ def self_test():
         probe.text.see=lambda index:seen.append(index)
         probe.reveal_cursor()
         assert seen==["2.1"]
+        probe.transcript_failed=False
+        probe.transcript.append(b"old\r\n")
+        probe.response_start=probe.transcript.end()
+        probe.transcript.append(b"new\r\n"*20000)
+        probe.select_all()
+        assert probe.selected_text()=="new\n"*20000
+        probe.clear_selection()
+        probe.transcript.close()
         probe.text.destroy()
         probe.session_banner=tk.Label(root)
         probe.terminal_border=tk.Frame(root)
@@ -145,7 +158,13 @@ def self_test():
 
 def main():
     if len(sys.argv)==4 and sys.argv[1]=="--ssh-worker":return worker_main(sys.argv[2],sys.argv[3])
-    if "--self-test" in sys.argv:return self_test()
+    if "--self-test" in sys.argv:
+        try:return self_test()
+        except Exception:
+            import traceback
+            target=os.environ.get("TERMFORGE_TEST_LOG")
+            if target:Path(target).write_text(traceback.format_exc(),encoding="utf-8")
+            return 1
     enable_dpi()
     app_id()
     root=tk.Tk()
