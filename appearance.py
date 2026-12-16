@@ -152,7 +152,7 @@ class CloseNotebook(ttk.Frame):
         art=frame.create_image(0,0,anchor="nw")
         title=tk.Label(frame,text=text,padx=8,pady=4,borderwidth=0)
         title_window=frame.create_window(5,0,anchor="nw",window=title)
-        page=dict(child=child,frame=frame,title=title,text=text,color=None,close=None,button=None,art=art,title_window=title_window)
+        page=dict(child=child,frame=frame,title=title,text=text,color=None,close=None,button=None,art=art,title_window=title_window,activity="")
         frame.bind("<Configure>",lambda e,k=key:self._draw_tab(k),add="+")
         self.pages[key]=page
         for widget in (frame,title):
@@ -169,6 +169,11 @@ class CloseNotebook(ttk.Frame):
         button.bind("<MouseWheel>",self._wheel)
         page["button"]=button
         self._paint(key)
+    def set_activity(self,child,state):
+        page=self.pages.get(str(child))
+        if page is None or page.get("activity")==state:return
+        page["activity"]=state
+        self._paint(str(child))
     def set_color(self,child,color):
         key=str(child)
         self.pages[key]["color"]=color
@@ -202,7 +207,7 @@ class CloseNotebook(ttk.Frame):
             if widget is not None:widget.configure(background=bg,foreground=fg)
         page["title"].configure(font=("Segoe UI",10,"bold" if active else "normal"))
         title=page["title"];button=page["button"]
-        width=title.winfo_reqwidth()+10+(button.winfo_reqwidth() if button else 0)
+        width=title.winfo_reqwidth()+10+(button.winfo_reqwidth() if button else 0)+(17 if page.get("activity") else 0)
         height=max(title.winfo_reqheight(),button.winfo_reqheight() if button else 0)+4
         page["frame"].configure(width=width,height=height+(2 if page["joined"] else 0))
         self._draw_tab(key)
@@ -219,6 +224,16 @@ class CloseNotebook(ttk.Frame):
         if page["button"]:
             button=page["button"]
             frame.coords(page["button_window"],width-button.winfo_reqwidth()-5,max(2,(height-button.winfo_reqheight())//2))
+        frame.delete("activity_mark")
+        state=page.get("activity")
+        if state:
+            x=width-(page["button"].winfo_reqwidth() if page["button"] else 0)-14
+            y=height//2
+            if state=="busy":
+                frame.create_oval(x-5,y-5,x+5,y+5,outline="#ffd166",width=1,tags="activity_mark")
+                frame.create_line(x,y-3,x,y,x+3,y+1,fill="#ffd166",width=1,tags="activity_mark")
+            elif state=="done":
+                frame.create_oval(x-4,y-4,x+4,y+4,fill="#65dc83",outline="",tags="activity_mark")
     def refresh_theme(self):
         bg=ttk.Style(self).lookup(".","background") or "#f0f0f0"
         self.strip.configure(background=bg)

@@ -8,6 +8,7 @@ import pyte
 from ssh_worker import RemoteConnection
 from command_buttons import configured,command_text
 from terminal_batch import drain,poll_delay
+from command_activity import Activity,is_prompt
 from terminal_stream import Sender,Transcript,history_size,resize_history
 from diagnostics import Log,clock,elapsed,counts
 from shortcuts.defaults import build_registry
@@ -28,6 +29,8 @@ class Terminal(ttk.Frame):
         super().__init__(parent)
         self.row,self.open_editor=row,open_editor
         self.local=local is not None
+        self.command_activity=Activity(self.local)
+        self.prompt_input=False
         self.screen=pyte.HistoryScreen(100,30,history=history_size(settings.get("history_lines",10000)))
         self.stream=pyte.Stream(self.screen)
         self.decoder=codecs.getincrementaldecoder("utf-8")("replace")
@@ -206,6 +209,8 @@ class Terminal(ttk.Frame):
                 self.tx+=value
                 self.note_activity("Wysyłanie danych" if self.sender.busy() else "Wysłano dane")
             else:
+                self.command_activity.reset()
+                self.prompt_input=False
                 self.status.set(value)
                 self.activity.set("Błąd wysyłania — kolejka anulowana")
         start=clock()
@@ -225,6 +230,9 @@ class Terminal(ttk.Frame):
                         messagebox.showerror("Zapis odpowiedzi",f"Niepełny zapis odpowiedzi: {e}",parent=self)
                 self.note_activity("Odbieranie danych")
                 self.stream.feed(self.decoder.decode(value))
+                line=self.screen.display[self.screen.cursor.y]
+                self.command_activity.observe(line,value)
+                if is_prompt(line,self.local):self.prompt_input=True
                 self.cwd=directory(self.screen.display) or self.cwd
                 self.log.emit("parse",chunks=chunks,ms=elapsed(parse_start),**counts(value))
                 dirty=True
@@ -236,6 +244,8 @@ class Terminal(ttk.Frame):
                 self.screen.resize(lines=rows,columns=cols)
                 dirty=True
             elif kind=="connected":
+                self.command_activity.reset()
+                self.prompt_input=False
                 self.connected=True
                 for widget in self.command_widgets:widget.configure(state="normal")
                 self.cwd=None
@@ -248,6 +258,8 @@ class Terminal(ttk.Frame):
                 self.status.set(value)
                 self.activity.set("Błąd połączenia: "+value)
             elif kind=="closed":
+                self.command_activity.reset()
+                self.prompt_input=False
                 self.sender.cancel()
                 self.connected=False
                 for widget in self.command_widgets:widget.configure(state="disabled")
@@ -395,6 +407,8 @@ class Terminal(ttk.Frame):
                 self.response_start=self.transcript.end()
                 self.input_pending=True
             if "\r" in text or "\n" in text:self.input_pending=False
+            self.command_activity.submit(text,self.prompt_input)
+            if "\r" in text or "\n" in text:self.prompt_input=False
             self.sender.submit(text)
             self.note_activity("Wysyłanie danych")
     def copy_transcript(self):

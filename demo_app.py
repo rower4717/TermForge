@@ -358,6 +358,8 @@ def main():
     def refresh_activity():
         listing.update_status(active)
         current=tabs.select()
+        for item in active:
+            tabs.set_activity(item,item.command_activity.update(str(item)==current,item.sending_busy()))
         term=next((x for x in active if str(x)==current),None)
         if term:
             activity_status.set(term.activity.get())
