@@ -3,11 +3,12 @@ import codecs
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk,messagebox,simpledialog,font
+from tkinter import ttk,messagebox,simpledialog,font,filedialog
 import pyte
 from ssh_worker import RemoteConnection
 from command_buttons import configured,command_text
 from terminal_batch import drain,poll_delay
+from terminal_stream import Sender,Transcript,history_size,resize_history
 from diagnostics import Log,clock,elapsed,counts
 from shortcuts.defaults import build_registry
 from shortcuts.ctrl_a import MODULE as CTRL_A
@@ -27,7 +28,7 @@ class Terminal(ttk.Frame):
         super().__init__(parent)
         self.row,self.open_editor=row,open_editor
         self.local=local is not None
-        self.screen=pyte.HistoryScreen(100,30,history=2000)
+        self.screen=pyte.HistoryScreen(100,30,history=history_size(settings.get("history_lines",10000)))
         self.stream=pyte.Stream(self.screen)
         self.decoder=codecs.getincrementaldecoder("utf-8")("replace")
         self.events=queue.Queue()
@@ -89,6 +90,10 @@ class Terminal(ttk.Frame):
             ttk.Radiobutton(bar,text="Pliki",variable=self.view_mode,value="files",command=self.switch_view).pack(side="right")
             ttk.Radiobutton(bar,text="Terminal",variable=self.view_mode,value="terminal",command=self.switch_view).pack(side="right")
         self.log=Log(data,"gui",self.conn.descriptor.stem)
+        self.send_events=queue.Queue()
+        self.sender=Sender(self.conn.send,lambda k,v:self.send_events.put((k,v)))
+        self.transcript=Transcript()
+        self.transcript_failed=False
         self.last_poll=clock()
         self.replaying=existing is not None
         self.conn.start_poll(self.ask_host)
@@ -118,6 +123,9 @@ class Terminal(ttk.Frame):
             if self.files_view:self.files_view.pack_forget()
             self.text.pack(fill="both",expand=True)
             self.text.focus_set()
+    def sending_busy(self):return self.sender.busy()
+    def set_history(self,value):
+        resize_history(self.screen,value)
     def files_busy(self):
         return self.files_view is not None and self.files_view.busy
     def zoom_wheel(self,event):
@@ -189,6 +197,15 @@ class Terminal(ttk.Frame):
             self.activity.set("Oczekiwanie na akceptację klucza hosta")
             result.append(messagebox.askyesno("Klucz hosta",f"{host}\n{kind}\n{fp}\n\nPorównaj z zaufanym odciskiem serwera. Zaakceptować?",parent=self))
             answer.set()
+        while True:
+            try:kind,value=self.send_events.get_nowait()
+            except queue.Empty:break
+            if kind=="sent":
+                self.tx+=value
+                self.note_activity("Wysyłanie danych" if self.sender.busy() else "Wysłano dane")
+            else:
+                self.status.set(value)
+                self.activity.set("Błąd wysyłania — kolejka anulowana")
         start=clock()
         gap=elapsed(self.last_poll)
         self.last_poll=start
@@ -199,6 +216,11 @@ class Terminal(ttk.Frame):
                 value,chunks=value
                 parse_start=clock()
                 self.rx+=len(value)
+                if not self.transcript_failed:
+                    try:self.transcript.append(value)
+                    except OSError as e:
+                        self.transcript_failed=True
+                        messagebox.showerror("Zapis odpowiedzi",f"Niepełny zapis odpowiedzi: {e}",parent=self)
                 self.note_activity("Odbieranie danych")
                 self.stream.feed(self.decoder.decode(value))
                 self.cwd=directory(self.screen.display) or self.cwd
@@ -224,6 +246,7 @@ class Terminal(ttk.Frame):
                 self.status.set(value)
                 self.activity.set("Błąd połączenia: "+value)
             elif kind=="closed":
+                self.sender.cancel()
                 self.connected=False
                 for widget in self.command_widgets:widget.configure(state="disabled")
                 self.activity.set("Rozłączono")
@@ -363,18 +386,17 @@ class Terminal(ttk.Frame):
         self.idle_job=None
         if self.connected:self.activity.set("Połączono — oczekiwanie na dane")
     def send(self,text):
-        try:
-            raw=text.encode("utf-8")
-            start=clock()
-            self.log.emit("send_begin",**counts(raw))
-            self.conn.send(raw)
-            self.log.emit("send_end",ms=elapsed(start),**counts(raw))
-            self.tx+=len(raw)
-            self.note_activity("Wysłano dane do PowerShell" if self.local else "Wysłano dane do serwera")
-        except Exception as e:
-            self.status.set(str(e))
-            self.activity.set("Błąd wysyłania")
-            self.log.emit("send_error",error_type=type(e).__name__)
+        if self.connected and not self.replaying:
+            self.sender.submit(text)
+            self.note_activity("Wysyłanie danych")
+    def copy_transcript(self):
+        try:self.copy_to_clipboard(self.transcript.copy())
+        except Exception as e:messagebox.showerror("Kopiowanie odpowiedzi",str(e),parent=self)
+    def export_transcript(self):
+        path=filedialog.asksaveasfilename(parent=self,defaultextension=".log",filetypes=[("Surowy zapis terminala","*.log"),("Wszystkie pliki","*.*")])
+        if path:
+            try:self.transcript.export(path)
+            except Exception as e:messagebox.showerror("Zapis odpowiedzi",str(e),parent=self)
     def selected_text(self):
         return copy_selection(self.selection,lambda row,start,end:self.text.get(f"{row}.{start}",f"{row}.{end}"))
     def copy_to_clipboard(self,text):
@@ -383,7 +405,9 @@ class Terminal(ttk.Frame):
     def clipboard_text(self):
         try:return self.clipboard_get()
         except tk.TclError:return None
-    def send_interrupt(self):self.send("\x03")
+    def send_interrupt(self):
+        self.sender.cancel()
+        self.send("\x03")
     def paste_text(self,text):
         self.log.emit("paste",connected=self.connected,**counts(text))
         if not self.connected:return
@@ -406,6 +430,9 @@ class Terminal(ttk.Frame):
         name=filename_at(line,column)
         menu=tk.Menu(self,tearoff=False)
         menu.add_command(label="Kopiuj",command=lambda:self.copy_to_clipboard(self.selected_text() or name or ""),state="normal" if self.selection or name else "disabled")
+        menu.add_command(label="Kopiuj całą odebraną odpowiedź (sesja)",command=self.copy_transcript)
+        menu.add_command(label="Zapisz pełny surowy strumień…",command=self.export_transcript)
+        menu.add_separator()
         menu.add_command(label="Wklej",command=lambda:self.paste_text(self.clipboard_text() or ""),state="normal" if self.connected else "disabled")
         if not self.local:menu.add_command(label="Edytuj",command=lambda:self.edit_name(name),state="normal" if name and self.connected else "disabled")
         try:menu.tk_popup(event.x_root,event.y_root)
@@ -430,11 +457,15 @@ class Terminal(ttk.Frame):
                 if p.startswith("/"):self.open_editor(self,p)
                 else:messagebox.showerror("Edytor","Podaj ścieżkę bezwzględną.",parent=self)
     def detach(self):
+        self.sender.close()
+        self.transcript.close()
         if self.ping_monitor:self.ping_monitor.close()
         if self.files_view:self.files_view.dispose()
         self.alive=False
         self.conn.detach()
     def close(self):
+        self.sender.close()
+        self.transcript.close()
         if self.ping_monitor:self.ping_monitor.close()
         if self.files_view:self.files_view.dispose()
         self.alive=False

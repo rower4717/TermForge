@@ -232,7 +232,7 @@ class RemoteConnection:
     def rpc(self,op,*args):
         start=clock()
         with socket.create_connection(("127.0.0.1",self.port),timeout=10) as sock:
-            sock.settimeout(120 if op=="sftp" else 15)
+            sock.settimeout(120 if op in ("sftp","send") else 15)
             with sock.makefile("rwb") as f:
                 write(f,{"token":self.secret,"op":op,"args":args})
                 response=read(f)

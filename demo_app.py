@@ -286,6 +286,7 @@ def main():
             term.set_session_color("#8064c7")
         else:color_session(term,row["host"])
         def disconnect():
+            if term.sending_busy() and not messagebox.askyesno("TermForge","Trwa wysyłanie tekstu. Przerwać transmisję?",parent=root):return
             if term.files_busy():
                 messagebox.showinfo("Pliki","Poczekaj na zakończenie operacji plikowej.");return
             for ed in list(editors):
@@ -309,6 +310,8 @@ def main():
     reload()
     result=0
     def can_exit():
+        if any(term.sending_busy() for term in active):
+            if not messagebox.askyesno("TermForge","Trwa wysyłanie tekstu. Przerwać transmisję i zamknąć?"):return False
         if any(term.files_busy() for term in active):
             messagebox.showinfo("Pliki","Poczekaj na zakończenie operacji plikowych.");return False
         if active and not messagebox.askyesno("TermForge","Zamknąć aktywne terminale?"):return False
@@ -394,6 +397,8 @@ def main():
         sections.select(help_tab)
     ttk.Button(panel,text="Instrukcja obsługi — opis funkcji",command=show_help).pack(anchor="w",pady=8)
     def allow_update(version):
+        if any(term.sending_busy() for term in active):
+            messagebox.showinfo("TermForge","Poczekaj na zakończenie wysyłania tekstu.");return False
         if any(term.local for term in active):
             messagebox.showinfo("TermForge","Zamknij lokalne zakładki PowerShell przed zmianą wersji. Sesje SSH pozostaną otwarte.");return False
         if any(term.files_busy() for term in active):
@@ -408,6 +413,23 @@ def main():
     panel.allow_update=allow_update
     appearance=ttk.Frame(sections,padding=18)
     sections.insert(0,appearance,text="Wygląd i skróty")
+    transfer_page=ttk.Frame(sections,padding=18)
+    sections.add(transfer_page,text="Transmisja i historia")
+    from terminal_stream import history_size
+    history_lines=tk.StringVar(value=str(history_size(settings.get("history_lines",10000))))
+    ttk.Label(transfer_page,text="Historia przewijania terminala (2000–100000 linii)").pack(anchor="w",pady=(0,5))
+    ttk.Spinbox(transfer_page,from_=2000,to=100000,increment=1000,textvariable=history_lines,width=12).pack(anchor="w")
+    def save_history():
+        try:
+            n=int(history_lines.get())
+            if not 2000<=n<=100000:raise ValueError("Zakres: 2000–100000 linii")
+            updated=dict(settings,history_lines=n)
+            atomic_json(settings_path,updated)
+            settings.update(updated)
+            for term in active:term.set_history(n)
+        except Exception as e:messagebox.showerror("Historia",str(e),parent=root)
+    ttk.Button(transfer_page,text="Zapisz",command=save_history).pack(anchor="w",pady=8)
+    ttk.Label(transfer_page,text="Pełna odpowiedź: prawy przycisk w terminalu → Kopiuj całą odebraną odpowiedź lub Zapisz pełny surowy strumień.",wraplength=550).pack(anchor="w")
     def save_commands(items):
         updated=dict(settings,command_buttons=items)
         atomic_json(settings_path,updated)
