@@ -429,7 +429,7 @@ def main():
             for term in active:term.set_history(n)
         except Exception as e:messagebox.showerror("Historia",str(e),parent=root)
     ttk.Button(transfer_page,text="Zapisz",command=save_history).pack(anchor="w",pady=8)
-    ttk.Label(transfer_page,text="Pełna odpowiedź: prawy przycisk w terminalu → Kopiuj całą odebraną odpowiedź lub Zapisz pełny surowy strumień.",wraplength=550).pack(anchor="w")
+    ttk.Label(transfer_page,text="Pełna ostatnia odpowiedź: Ctrl+A, następnie Ctrl+C. Zaznaczenie myszą kopiuje tylko zaznaczony fragment.",wraplength=550).pack(anchor="w")
     def save_commands(items):
         updated=dict(settings,command_buttons=items)
         atomic_json(settings_path,updated)

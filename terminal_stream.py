@@ -64,9 +64,11 @@ class Transcript:
     def append(self,raw):
         self.file.seek(0,2)
         self.file.write(raw)
-    def copy(self):
-        self.file.seek(0)
-        return readable(self.file.read())
+    def end(self):
+        return self.file.seek(0,2)
+    def copy(self,start=0,end=None):
+        self.file.seek(start)
+        return readable(self.file.read() if end is None else self.file.read(max(0,end-start)))
     def export(self,path):
         import shutil
         self.file.seek(0)

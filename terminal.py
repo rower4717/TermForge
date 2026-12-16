@@ -42,6 +42,8 @@ class Terminal(ttk.Frame):
         self.selecting=False
         self.pending_render=False
         self.selection=[]
+        self.full_selection=None
+        self.response_start=0
         self.cwd=None
         self.registry=build_registry(tuple(x for x in settings.get("disabled",[]) if x in ("ctrl_c","ctrl_v")))
         for m in (CTRL_A,CTRL_F):
@@ -138,7 +140,7 @@ class Terminal(ttk.Frame):
         self.text.after_idle(self.reveal_cursor)
     def reveal_cursor(self):
         if not self.text.winfo_exists():return
-        if self.selecting or self.selection:return
+        if self.selecting or self.selection or self.full_selection is not None:return
         ranges=self.text.tag_ranges("cursor")
         if ranges:self.text.see(str(ranges[0]))
     def change_font(self,delta):
@@ -319,6 +321,7 @@ class Terminal(ttk.Frame):
             except Exception:pass
             self.render()
     def clear_selection(self):
+        self.full_selection=None
         self.selection=[]
         self.text.tag_remove("tf_selection","1.0","end")
         self.text.tag_remove("sel","1.0","end")
@@ -356,7 +359,7 @@ class Terminal(ttk.Frame):
         return "break"
     def key(self,e):
         if hasattr(self,"log"):self.log.emit("key",kind="enter" if e.keysym in ("Return","KP_Enter") else "other",connected=self.connected,selected=bool(self.selection),pending=self.pending_render)
-        if e.keysym=="Escape" and self.selection:
+        if e.keysym=="Escape" and (self.selection or self.full_selection is not None):
             self.clear_selection()
             if self.pending_render:self.render()
             return "break"
@@ -387,6 +390,11 @@ class Terminal(ttk.Frame):
         if self.connected:self.activity.set("Połączono — oczekiwanie na dane")
     def send(self,text):
         if self.connected and not self.replaying:
+            # Start a new response at the first input after output/idle, not at every line of a multiline paste.
+            if text not in ("\r","\n","\x03") and not self.sender.busy() and self.screen.cursor.y>=0 and not getattr(self,"input_pending",False):
+                self.response_start=self.transcript.end()
+                self.input_pending=True
+            if "\r" in text or "\n" in text:self.input_pending=False
             self.sender.submit(text)
             self.note_activity("Wysyłanie danych")
     def copy_transcript(self):
@@ -398,6 +406,12 @@ class Terminal(ttk.Frame):
             try:self.transcript.export(path)
             except Exception as e:messagebox.showerror("Zapis odpowiedzi",str(e),parent=self)
     def selected_text(self):
+        if self.full_selection is not None:
+            start,end=self.full_selection
+            try:return self.transcript.copy(start,end)
+            except OSError as e:
+                messagebox.showerror("Kopiowanie",str(e),parent=self)
+                return None
         return copy_selection(self.selection,lambda row,start,end:self.text.get(f"{row}.{start}",f"{row}.{end}"))
     def copy_to_clipboard(self,text):
         self.clipboard_clear()
@@ -414,7 +428,10 @@ class Terminal(ttk.Frame):
         self.clear_selection()
         self.send(text)
         if self.pending_render:self.render()
-    def select_all(self):self.set_selection("1.0",self.text.index("end-1c"))
+    def select_all(self):
+        self.set_selection("1.0",self.text.index("end-1c"))
+        if not self.transcript_failed:
+            self.full_selection=(self.response_start,self.transcript.end())
     def find_text(self):
         value=simpledialog.askstring("Znajdź","Tekst:",parent=self)
         if value:
@@ -429,10 +446,7 @@ class Terminal(ttk.Frame):
         line=self.text.get(f"{row}.0",f"{row}.end")
         name=filename_at(line,column)
         menu=tk.Menu(self,tearoff=False)
-        menu.add_command(label="Kopiuj",command=lambda:self.copy_to_clipboard(self.selected_text() or name or ""),state="normal" if self.selection or name else "disabled")
-        menu.add_command(label="Kopiuj całą odebraną odpowiedź (sesja)",command=self.copy_transcript)
-        menu.add_command(label="Zapisz pełny surowy strumień…",command=self.export_transcript)
-        menu.add_separator()
+        menu.add_command(label="Kopiuj",command=lambda:self.copy_to_clipboard(self.selected_text() or name or ""),state="normal" if self.selection or self.full_selection is not None or name else "disabled")
         menu.add_command(label="Wklej",command=lambda:self.paste_text(self.clipboard_text() or ""),state="normal" if self.connected else "disabled")
         if not self.local:menu.add_command(label="Edytuj",command=lambda:self.edit_name(name),state="normal" if name and self.connected else "disabled")
         try:menu.tk_popup(event.x_root,event.y_root)

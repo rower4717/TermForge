@@ -22,6 +22,16 @@ class StreamTests(unittest.TestCase):
             t.append(b"hello\r\n"*20000)
             self.assertEqual(t.copy(),"hello\n"*20000)
         finally:t.close()
+    def test_response_range(self):
+        t=Transcript()
+        try:
+            t.append(b"old\r\n")
+            start=t.end()
+            t.append(b"new\r\n"*20000)
+            end=t.end()
+            t.append(b"later")
+            self.assertEqual(t.copy(start,end),"new\n"*20000)
+        finally:t.close()
     def test_history(self):
         import pyte
         s=pyte.HistoryScreen(100,30,history=2000)
