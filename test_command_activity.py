@@ -20,3 +20,21 @@ class ActivityTests(unittest.TestCase):
         a=Activity()
         a.submit("command\r",False)
         self.assertEqual(a.update(False,False),"")
+
+    def test_duration(self):
+        now=[100.0]
+        a=Activity(clock=lambda:now[0])
+        self.assertEqual(a.duration(),"")
+        a.submit("sleep 65\r",True)
+        now[0]=165
+        self.assertEqual(a.duration(),"Czas zadania: 00:01:05")
+        a.submit("input\r",False)
+        now[0]=170
+        a.observe("root@host:~# ",b"\r\nroot@host:~# ")
+        a.update(False,False)
+        now[0]=200
+        self.assertEqual(a.duration(),"Ostatnie zadanie: 00:01:10")
+        a.update(True,False)
+        self.assertEqual(a.duration(),"Ostatnie zadanie: 00:01:10")
+        a.reset()
+        self.assertEqual(a.duration(),"")

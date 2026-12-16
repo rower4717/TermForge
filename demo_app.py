@@ -347,10 +347,12 @@ def main():
     update_status=tk.StringVar(value="")
     activity_status=tk.StringVar(value="Gotowy — wybierz sesję")
     transfer_status=tk.StringVar(value="")
+    duration_status=tk.StringVar(value="")
     footer=ttk.Frame(root)
     footer.pack(side="bottom",fill="x",before=tabs)
     ttk.Label(footer,textvariable=activity_status).pack(side="left",padx=6)
     ttk.Label(footer,textvariable=transfer_status).pack(side="right",padx=6)
+    ttk.Label(footer,textvariable=duration_status).pack(side="left",padx=8)
     update_line=ttk.Frame(root)
     ttk.Label(update_line,textvariable=update_status).pack(side="left",padx=6)
     update_bar=ttk.Progressbar(update_line,length=180)
@@ -363,10 +365,12 @@ def main():
         term=next((x for x in active if str(x)==current),None)
         if term:
             activity_status.set(term.activity.get())
+            duration_status.set(term.command_activity.duration())
             transfer_status.set(term.monitor_status()+f"   |   ↑ {term.tx/1024:.1f} KB   ↓ {term.rx/1024:.1f} KB")
         else:
             activity_status.set("Edytor pliku" if any(str(x)==current for x in editors) else "Gotowy — aktywne sesje: "+str(len(active)))
             transfer_status.set("")
+            duration_status.set("")
         root.after(200,refresh_activity)
     refresh_activity()
     def report_progress(stage,done,total):
