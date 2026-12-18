@@ -55,7 +55,6 @@ def self_test():
         from terminal_stream import Transcript
         probe.transcript=Transcript()
         probe.transcript_failed=True
-        probe.response_start=0
         probe.full_selection=None
         probe.selection=[]
         probe.selecting=False
@@ -82,10 +81,29 @@ def self_test():
         assert seen==["2.1"]
         probe.transcript_failed=False
         probe.transcript.append(b"old\r\n")
-        probe.response_start=probe.transcript.end()
         probe.transcript.append(b"new\r\n"*20000)
         probe.select_all()
-        assert probe.selected_text()=="new\n"*20000
+        from shortcuts.ctrl_c import run as ctrl_c
+        from shortcuts.ctrl_a import run as ctrl_a
+        expected="old\n"+"new\n"*20000
+        assert probe.selected_text()==expected
+        # A selection is a fixed snapshot, even if output arrives before Ctrl+C.
+        probe.transcript.append(b"later\r\n")
+        copied=[]
+        interrupts=[]
+        probe.copy_to_clipboard=copied.append
+        probe.send_interrupt=lambda:interrupts.append(True)
+        ctrl_c(probe)
+        assert copied==[expected] and not interrupts
+        ctrl_a(probe)
+        ctrl_c(probe)
+        assert copied[-1]==expected+"later\n"
+        probe.set_selection("1.1","1.3")
+        ctrl_c(probe)
+        assert copied[-1]=="bc" and not interrupts
+        probe.clear_selection()
+        ctrl_c(probe)
+        assert interrupts==[True]
         probe.clear_selection()
         probe.transcript.close()
         probe.text.destroy()
@@ -454,7 +472,7 @@ def main():
             for term in active:term.set_history(n)
         except Exception as e:messagebox.showerror("Historia",str(e),parent=root)
     ttk.Button(transfer_page,text="Zapisz",command=save_history).pack(anchor="w",pady=8)
-    ttk.Label(transfer_page,text="Pełna ostatnia odpowiedź: Ctrl+A, następnie Ctrl+C. Zaznaczenie myszą kopiuje tylko zaznaczony fragment.",wraplength=550).pack(anchor="w")
+    ttk.Label(transfer_page,text="Cała historia zakładki: Ctrl+A, następnie Ctrl+C. Zaznaczenie myszą kopiuje tylko zaznaczony fragment.",wraplength=550).pack(anchor="w")
     def save_commands(items):
         updated=dict(settings,command_buttons=items)
         atomic_json(settings_path,updated)

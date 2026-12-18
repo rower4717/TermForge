@@ -3,7 +3,7 @@ from .core import Context, Shortcut
 
 def run(context: Context) -> None:
     text = context.selected_text()
-    if text is not None and text != "":
+    if text is not None:
         context.copy_to_clipboard(text)
     else:
         context.send_interrupt()

@@ -46,7 +46,6 @@ class Terminal(ttk.Frame):
         self.pending_render=False
         self.selection=[]
         self.full_selection=None
-        self.response_start=0
         self.cwd=None
         self.registry=build_registry(tuple(x for x in settings.get("disabled",[]) if x in ("ctrl_c","ctrl_v")))
         for m in (CTRL_A,CTRL_F):
@@ -271,7 +270,7 @@ class Terminal(ttk.Frame):
         self.after(poll_delay(self.conn.events),self.poll)
     def render(self):
         start=clock()
-        if self.selecting or self.selection:
+        if self.selecting or self.selection or self.full_selection is not None:
             if hasattr(self,"log"):self.log.emit("render_blocked",selecting=self.selecting,selected=bool(self.selection))
             self.pending_render=True
             return
@@ -361,7 +360,7 @@ class Terminal(ttk.Frame):
     def selection_end(self,e):
         self.selecting=False
         self.log.emit("selection_end",selected=bool(self.selection),pending=self.pending_render)
-        if not self.selection and self.pending_render:self.render()
+        if not self.selection and self.full_selection is None and self.pending_render:self.render()
         return "break"
     def wheel(self,e):
         self.clear_selection()
@@ -402,11 +401,6 @@ class Terminal(ttk.Frame):
         if self.connected:self.activity.set("Połączono — oczekiwanie na dane")
     def send(self,text):
         if self.connected and not self.replaying:
-            # Start a new response at the first input after output/idle, not at every line of a multiline paste.
-            if text not in ("\r","\n","\x03") and not self.sender.busy() and self.screen.cursor.y>=0 and not getattr(self,"input_pending",False):
-                self.response_start=self.transcript.end()
-                self.input_pending=True
-            if "\r" in text or "\n" in text:self.input_pending=False
             self.command_activity.submit(text,self.prompt_input)
             if "\r" in text or "\n" in text:self.prompt_input=False
             self.sender.submit(text)
@@ -425,7 +419,7 @@ class Terminal(ttk.Frame):
             try:return self.transcript.copy(start,end)
             except OSError as e:
                 messagebox.showerror("Kopiowanie",str(e),parent=self)
-                return None
+                return ""
         return copy_selection(self.selection,lambda row,start,end:self.text.get(f"{row}.{start}",f"{row}.{end}"))
     def copy_to_clipboard(self,text):
         self.clipboard_clear()
@@ -445,7 +439,7 @@ class Terminal(ttk.Frame):
     def select_all(self):
         self.set_selection("1.0",self.text.index("end-1c"))
         if not self.transcript_failed:
-            self.full_selection=(self.response_start,self.transcript.end())
+            self.full_selection=(0,self.transcript.end())
     def find_text(self):
         value=simpledialog.askstring("Znajdź","Tekst:",parent=self)
         if value:
